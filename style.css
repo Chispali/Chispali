@@ -725,3 +725,27 @@ html,body{background:var(--bg)}
   .tdisp .tw.stack .tw-w{font-size:calc(var(--ws) * 15px)}
 }
 .wp-card{pointer-events:auto}
+
+/* v0.15.1: "tap to turn on voice" (only appears if the device stays silent) */
+.voicetap{position:fixed;left:50%;bottom:calc(18px + var(--safe-b));transform:translateX(-50%);z-index:400;min-height:60px;padding:0 26px;border-radius:30px;
+  background:#2f7d4f;color:#fff;font-weight:900;font-size:22px;box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px;white-space:nowrap}
+
+/* v0.15.1: iPad portrait (810–834 wide): keep the whole top bar on screen even with a longer place name such as "Bus" */
+@media (min-width:601px) and (max-width:900px) and (orientation:portrait){
+  .top{gap:4px;padding:8px 6px}
+  .top .tbtn{padding:0 7px;font-size:17px;min-width:46px}
+  .top .who .nm{font-size:22px;max-width:80px}
+  .top .tbtn.lock{width:50px}
+}
+
+/* v0.15.1: older iPads (1024 wide landscape): keep the adult lock on screen even with a long place name such as "Classroom" */
+@media (min-width:901px) and (max-width:1100px){
+  .top{gap:5px;padding:8px 8px}
+  .top .tbtn{padding:0 9px;font-size:18px}
+  .top .who .nm{font-size:22px;max-width:90px}
+  .top .tbtn.lock{width:50px}
+}
+@media (min-width:601px){ .top .tbtn.place .t{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
+@media (min-width:1101px) and (max-width:1300px){ .top{gap:6px} .top .tbtn{padding:0 11px} .top .who .nm{max-width:110px} }
+@media (min-width:601px) and (max-width:900px) and (orientation:portrait){ .top .tbtn.place .t{max-width:84px} }
+@media (min-width:601px) and (max-width:800px) and (orientation:portrait){ .top .tbtn.helper .t,.top .tbtn.addbtn .t,.top .tbtn.listen .t{display:none} .top .tbtn.place .t{max-width:70px} }

@@ -5,7 +5,7 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.15.0";
+  const APP_VERSION = "0.15.1";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
   const CH = window.TB_CHISPI_HELP;
   const CTX = window.TB_CTX, VOICE = window.TB_VOICE;
@@ -223,6 +223,19 @@
     document.body.appendChild(b); setTimeout(() => b.remove(), 5000);
   }
   // opt.key = a letter or typing sound (no big text when voice is off); opt.force = speak even if voice is off (Test voice)
+  // v0.15.1: robust speech for iPad Safari. speak() is always called synchronously from the tap (never after a timer/await),
+  // cancel() is only used when something is really speaking, the utterance is kept in a global (iOS can garbage-collect it
+  // and go silent), any voice problem falls back to the device default voice, and a watchdog retries once, then shows a
+  // "Tap to turn on voice" button if the device still stays silent.
+  let curUtter = null, voiceStarted = false, voiceFails = 0;
+  function mkUtter(text, p, useVoice) {
+    const u = new SpeechSynthesisUtterance(text);
+    let v = null; if (useVoice) { try { v = pickVoice(p); } catch (e) { v = null; } }
+    if (v) { try { u.voice = v; } catch (e) {} u.lang = v.lang || (p.lang === "es" ? "es-MX" : "en-US"); } else u.lang = p.lang === "es" ? "es-MX" : "en-US";
+    u.rate = p.rate || VOICE.NATURAL.rate; u.pitch = p.pitch || VOICE.NATURAL.pitch; u.volume = (p.volume == null ? 1 : Math.max(0, Math.min(1, +p.volume)));
+    window.__tbLastUtter = { text, voice: v ? v.name : "", lang: u.lang, rate: u.rate, pitch: u.pitch };
+    return u;
+  }
   function say(text, p, opt) {
     p = p || P(); lastSpoken = text; opt = opt || {};
     if (p && p.voiceOn === false && !opt.force) {   // Voice OFF: no speech, the message still shows as large text
@@ -233,15 +246,47 @@
     window.__tbSpoken = (window.__tbSpoken || []).concat(text); // test hook
     if (!window.speechSynthesis || !text) return false;
     try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      const v = pickVoice(p); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = p.lang === "es" ? "es-MX" : "en-US";
-      u.rate = p.rate || VOICE.NATURAL.rate; u.pitch = p.pitch || VOICE.NATURAL.pitch; u.volume = (p.volume == null ? 1 : Math.max(0, Math.min(1, +p.volume)));
-      window.__tbLastUtter = { text, voice: v ? v.name : "", lang: u.lang, rate: u.rate, pitch: u.pitch };
-      if (opt.onstart) u.onstart = opt.onstart;
-      if (opt.onend) u.onend = () => opt.onend();
-      speechSynthesis.speak(u); return true;
+      const ss = window.speechSynthesis;
+      try { if (ss.speaking || ss.pending) ss.cancel(); else if (ss.paused) ss.resume(); } catch (e) {}
+      const u = mkUtter(text, p, true);
+      curUtter = u; voiceStarted = false;
+      const mine = () => curUtter === u;   // ignore events from an utterance that was replaced by a newer tap
+      u.onstart = () => { voiceStarted = true; voiceFails = 0; hideVoiceTap(); if (mine()) { try { opt.onstart && opt.onstart(); } catch (e) {} } };
+      u.onend = () => { if (mine()) { try { opt.onend && opt.onend(); } catch (e) {} } };
+      u.onerror = ev => { if (ev && ev.error === "not-allowed") showVoiceTap(text, p); };
+      ss.speak(u);
+      watchVoice(u, text, p, opt);
+      return true;
     } catch (e) { return false; }
+  }
+  // watchdog: if nothing starts within ~0.8 s, retry once with the plain default voice; still silent -> show a tap-to-enable button
+  function watchVoice(u, text, p, opt) {
+    setTimeout(() => {
+      try {
+        if (voiceStarted || curUtter !== u) return;
+        const cur = P(); if (cur && cur.voiceOn === false && !opt.force) return;   // voice was turned off meanwhile
+        const ss = window.speechSynthesis;
+        if (ss.speaking || ss.pending) return;   // still loading, give it time
+        const u2 = mkUtter(text, p, false); curUtter = u2;
+        u2.onstart = () => { voiceStarted = true; voiceFails = 0; hideVoiceTap(); try { opt.onstart && opt.onstart(); } catch (e) {} };
+        u2.onend = () => { try { opt.onend && opt.onend(); } catch (e) {} };
+        u2.onerror = ev => { if (ev && ev.error === "not-allowed") showVoiceTap(text, p); };
+        try { ss.cancel(); } catch (e) {}
+        ss.speak(u2);
+        setTimeout(() => { if (!voiceStarted && curUtter === u2 && !(ss.speaking || ss.pending)) { voiceFails++; showVoiceTap(text, p); } }, 900);
+      } catch (e) {}
+    }, 800);
+  }
+  function hideVoiceTap() { const b = $("#voiceTap"); b && b.remove(); }
+  function showVoiceTap(text, p) {
+    if ($("#voiceTap") || !document.body) return;
+    const es = p && p.lang === "es";
+    const b = h("button", { class: "voicetap", id: "voiceTap", "aria-label": "Tap to turn on voice" },
+      h("span", { class: "emoji" }, "🔊"), es ? " Toca para activar la voz" : " Tap to turn on voice");
+    // speak() is called directly from this tap, so iOS always allows it
+    b.addEventListener("click", () => { b.remove(); say(text || "hi", p || P(), { force: true }); });
+    document.body.appendChild(b);
+    setTimeout(() => b.remove(), 15000);
   }
   function setVoiceOn(p, on) { p.voiceOn = !!on; save(); if (!on && window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) {} } const b = $("#voiceBtn"); if (b) renderBoard(); }
 
@@ -393,8 +438,10 @@
   function tap(p, b, el) {
     if (editMode) { openButtonEditor(p, b); return; }
     const word = spoken(p, b);
-    const popped = showWordPop(p, b);   // v0.15: big picture + word while it is spoken
-    say(word, p, popped ? { noBig: true, onstart: () => wordPopLit(true), onend: () => wordPopSpoken() } : {});
+    // v0.15.1: speak FIRST, synchronously inside the tap, then draw the big word card (a card error can never silence the voice)
+    const wantPop = !!p && p.bigWordTap !== false && !editMode;
+    say(word, p, wantPop ? { noBig: true, onstart: () => wordPopLit(true), onend: () => wordPopSpoken() } : {});
+    if (wantPop) { try { showWordPop(p, b); } catch (e) { if (p.voiceOn === false) showBig(word); } }
     el && (el.classList.remove("said"), void el.offsetWidth, el.classList.add("said"));
     if (modelMode) {
       modelFlash(el);
@@ -1323,7 +1370,7 @@
     }, lab)));
   }
 
-  function unlockAudio() { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+  function unlockAudio() { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; curUtter = u; speechSynthesis.speak(u); } catch (e) {} }
 
   // ---------- adult mode ----------
   let admTab = "student";
