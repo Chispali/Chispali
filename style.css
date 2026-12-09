@@ -383,3 +383,345 @@ html,body{width:100%;max-width:100vw;overflow:hidden}
 }
 
 .who{min-width:44px;min-height:44px}
+
+/* ======================================================================
+   v0.14 — calmer, cleaner look (neutral surfaces, muted Fitzgerald color as a thin top band),
+   redesigned keyboard, Chispi suggestions row, add/edit, symbol library, My Photos
+   ====================================================================== */
+:root{
+  --bg:#f6f7f8; --ink:#1c2329; --bar:#1f2f3a; --line:#d9dee3;
+  --need:#e8f2fc; --people:#fdf6d3; --verb:#e6f5e6; --feel:#e7f1fc; --noun:#fdefe0; --place:#fdf0e2; --social:#fbeaf3; --stop:#fde8e8; --yes:#e5f6e9;
+  --k-need:#6aa9e0; --k-people:#d9b52a; --k-verb:#57b357; --k-feel:#5a9be0; --k-noun:#f0a04b; --k-place:#e9a45c; --k-social:#d97fb0; --k-stop:#e05a5a; --k-yes:#3fb45a;
+  --radius:16px;
+}
+html,body{background:var(--bg)}
+.top{background:var(--bar)}
+
+/* board buttons: white card, soft border, colored top band = color code */
+.cell{background:#fff;border:1.5px solid #cfd6dc;box-shadow:0 2px 4px rgba(20,30,40,.08);border-radius:var(--radius);overflow:hidden}
+.cell::after{content:"";position:absolute;left:0;right:0;top:0;height:7px;background:var(--band,#bbb);border-radius:var(--radius) var(--radius) 0 0}
+.c-need{--band:var(--k-need)} .c-people{--band:var(--k-people)} .c-verb{--band:var(--k-verb)} .c-feel{--band:var(--k-feel)} .c-noun{--band:var(--k-noun)}
+.c-place{--band:var(--k-place)} .c-social{--band:var(--k-social)} .c-stop{--band:var(--k-stop)} .c-yes{--band:var(--k-yes)}
+.cell.c-stop .lb,.cell.c-yes .lb{color:var(--ink)}
+.yn .cell.c-yes{background:#eefaf1} .yn .cell.c-stop{background:#fdf0f0}
+.cell.empty{background:transparent;border-color:transparent;box-shadow:none}
+.cell.empty::after{display:none}
+.cell .lb{font-weight:800;color:#1c2329}
+.cell img.pic.sym{max-width:78%;max-height:66%;object-fit:contain}
+.cell img.pic{max-width:82%;max-height:66%;border-radius:8px}
+
+/* tabs */
+.tab{background:#eceff1;border:1.5px solid transparent;color:#26313a}
+.tab.on{background:#fff;border-color:#1f2f3a;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
+/* ---------- message bar ---------- */
+.msgbar{height:70px;padding:8px 12px 0}
+.msgbar .tdisp{background:#fff;border:1.5px solid #cfd6dc;border-radius:16px;font-size:clamp(24px,3.4vw,38px);box-shadow:inset 0 1px 2px rgba(0,0,0,.04)}
+.msgbar .tbtn.tt{border-radius:14px;min-width:60px}
+.tdisp .tw{background:#f1f4f6}
+
+/* ---------- Chispi suggestions row ---------- */
+.chispirow{display:flex;align-items:center;gap:8px;padding:8px 12px 0;flex:0 0 auto;min-width:0}
+.chispi-av{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:0 0 auto;width:64px;height:58px;border-radius:16px;background:#eaf8fb;border:1.5px solid #9fd6e2;position:relative}
+.chispi-av .cs{width:40px;height:40px;display:block}
+.chispi-av .cs svg{width:100%;height:100%;overflow:visible}
+.chispi-av .cl{font-size:11px;font-weight:800;color:#1f6f80;line-height:1}
+.chispi-av::after{content:"";position:absolute;inset:-3px;border-radius:18px;border:2px solid rgba(25,195,214,.0)}
+.chispirow.pop .chispi-av .cs{animation:chispipop .5s ease}
+@keyframes chispipop{0%{transform:scale(1)}35%{transform:scale(1.18) rotate(-6deg)}70%{transform:scale(.96) rotate(4deg)}100%{transform:scale(1)}}
+.chips-row{display:flex;gap:8px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+.chips-row::-webkit-scrollbar{display:none}
+.chip{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-height:52px;padding:0 16px;border-radius:26px;background:#fff;border:1.5px solid #b9c9d3;font-weight:800;font-size:20px;color:#1c2329;box-shadow:0 1px 3px rgba(20,30,40,.08)}
+.chip .emoji{font-size:26px}
+.chip.starter{background:#eef9fb;border-color:#7cc6d6}
+.chip:active{transform:translateY(2px)}
+.tbtn.addbtn{background:#fff;color:#1f2f3a}
+.tbtn.addbtn .plus{font-size:1.5em;font-weight:900;line-height:1}
+
+/* ---------- keyboard redesign ---------- */
+#app.kbopen .needs,#app.kbopen .yn{display:none}
+#app.kbopen .tabs,#app.kbopen .often{display:none}
+.typepane{gap:8px}
+.tpred{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;height:76px!important;flex:0 0 auto}
+.tpred .cell{flex-direction:row;gap:10px;border-radius:16px;background:#fff}
+.tpred .cell::after{height:5px}
+.tpred .cell .emoji,.tpred .cell img{font-size:32px;max-height:52px}
+.tpred .cell .lb{font-size:clamp(17px,2vw,24px)}
+.tkb{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0}
+.tkb .krow{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;flex:1 1 0;min-height:0}
+.tkb.abc .krow:last-child{grid-template-columns:repeat(6,1fr);grid-auto-flow:row}
+.tkb.abc .krow:last-child .key{grid-column:span 1}
+.tkb.qwerty .krow.r2{padding:0 4%}
+.tkb.qwerty .krow.r3{padding:0 12%}
+.key{border-radius:14px;border:1.5px solid #c3ccd3;background:#fff;color:#1c2329;font-weight:800;box-shadow:0 2px 0 #c3ccd3;font-size:clamp(26px,4.4vh,52px)}
+.key:active,.key.said{transform:translateY(2px);box-shadow:0 0 0 #c3ccd3;background:#e3f0fb}
+.key.vow{background:#fff4c2;border-color:#d9bf55;box-shadow:0 2px 0 #d9bf55}
+.kbottom{display:grid;grid-template-columns:1.1fr 4fr 1.4fr 1.2fr 1.8fr;gap:8px;height:64px;flex:0 0 auto}
+.kbottom .key{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;font-size:clamp(17px,2.2vw,24px);min-width:0}
+.kbottom .spc{background:#e3f3e6;border-color:#8cc79a;box-shadow:0 2px 0 #8cc79a;font-size:clamp(19px,2.4vw,26px)}
+.kbottom .bks,.kbottom .kclear{background:#fdecec;border-color:#e3a1a1;box-shadow:0 2px 0 #e3a1a1;flex-direction:column;gap:0}
+.kbottom .kclear{background:#f4f5f6;border-color:#c3ccd3;box-shadow:0 2px 0 #c3ccd3}
+.kbottom .bks-i{font-size:1.3em;line-height:1}
+.kbottom .bks-l{font-size:.62em;font-weight:700;color:#5a6670}
+.kbottom .kbt{background:#eef1f3;font-size:clamp(14px,1.7vw,19px)}
+.kbottom .kspeak{background:#2fae57;border-color:#238a44;box-shadow:0 2px 0 #238a44;color:#fff}
+
+/* ---------- edit bar / add ---------- */
+.editbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff7d6;border-bottom:2px solid #e6cf6a;padding:6px 12px;flex:0 0 auto}
+.editbar .eb-t{font-weight:800;flex:1 1 auto}
+.editbar .btn{height:44px;font-size:16px}
+#app.editmode .cell.edit-target{outline:3px dashed #d9a400;outline-offset:-6px;cursor:pointer}
+.editgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px}
+.editopt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:120px;padding:14px 16px;border-radius:18px;border:1.5px solid #c3ccd3;background:#fff;text-align:left;font-size:15px;color:#3a4650}
+.editopt b{font-size:20px;color:#1c2329}
+.editopt .eo-i{font-size:34px;line-height:1}
+.edcols{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px}
+.edleft{flex:0 0 170px}
+.edprev .cell{width:160px;height:150px;pointer-events:none}
+.edright{flex:1 1 280px;display:flex;flex-direction:column;gap:8px}
+.picpick{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.picprev{width:130px;height:130px;border:1.5px dashed #b9c4cc;border-radius:16px;display:flex;align-items:center;justify-content:center;background:#fff;overflow:hidden;flex:0 0 auto}
+.picprev img{max-width:92%;max-height:92%;object-fit:contain}
+.picprev .none{color:#8a949c;font-weight:700}
+.picbtns{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 260px}
+.picbtn{height:52px;font-size:17px}
+.edactions .btn.big{height:60px;font-size:20px}
+.photogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:10px}
+.photocell{position:relative}
+.phototile{width:100%;aspect-ratio:1;border-radius:14px;overflow:hidden;border:1.5px solid #c3ccd3;background:#fff;padding:0}
+.phototile img{width:100%;height:100%;object-fit:cover}
+.photodel{position:absolute;top:4px;right:4px;width:34px;height:34px;border-radius:50%;background:rgba(20,20,20,.75);color:#fff;font-weight:900}
+.symsheet{width:min(1000px,100%)}
+#symSearch{width:100%;height:54px;border-radius:14px;border:1.5px solid #b9c4cc;padding:0 14px;font-size:20px;margin:10px 0}
+.symcats{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.symcats button{flex:0 0 auto;height:44px;padding:0 14px;border-radius:22px;background:#eef1f3;font-weight:800;font-size:15px}
+.symcats button.on{background:#1f2f3a;color:#fff}
+.symgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;max-height:52vh;overflow:auto;padding:6px 0}
+.symtile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:14px;border:1.5px solid #d5dce1;background:#fff;font-weight:700;font-size:14px;min-height:110px}
+.symtile img{width:64px;height:64px;object-fit:contain}
+
+/* ---------- Chispi sheet ---------- */
+.csheet{width:min(900px,100%)}
+.chead{justify-content:flex-start;gap:12px;margin:0}
+.cs.big-av{width:64px;height:64px;display:block;flex:0 0 auto}
+.cs.big-av svg{width:100%;height:100%;overflow:visible}
+.cnote{color:#5a6670;font-size:14px;margin:2px 0 0}
+.csec{margin-top:14px}
+.csec h3{margin:0 0 8px;font-size:19px}
+.cgrid{display:flex;flex-wrap:wrap;gap:10px}
+.chip.big{min-height:68px;font-size:24px;padding:0 20px;border-radius:20px}
+.chip.big .emoji{font-size:34px}
+.chip.phrase{background:#fffaf0;border-color:#e0c98a}
+.smoothbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eef9fb;border:1.5px solid #7cc6d6;border-radius:18px;padding:12px 14px}
+.smoothbox .st{flex:1 1 240px;font-size:clamp(24px,3.4vw,36px);font-weight:900}
+.btn.big{height:58px;font-size:19px}
+
+/* ---------- responsive tweaks for phone ---------- */
+@media (max-width:600px) and (orientation:portrait){
+  .chispirow{padding:6px 8px 0;gap:6px}
+  .chispi-av{width:52px;height:52px}.chispi-av .cs{width:34px;height:34px}
+  .chip{min-height:48px;font-size:17px;padding:0 12px}.chip .emoji{font-size:22px}
+  .msgbar{height:60px}
+  .kbottom{height:58px;grid-template-columns:1fr 3fr 1.2fr 1fr 1.6fr}
+  .tpred{height:62px!important}
+  .cell::after{height:6px}
+  .tbtn.addbtn{min-width:44px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  .chispirow{padding:4px 8px 0}
+  .chispi-av{width:48px;height:46px}.chispi-av .cs{width:30px;height:30px}.chispi-av .cl{display:none}
+  .chip{min-height:44px;font-size:16px}
+  .kbottom{height:50px}
+  .tpred{height:50px!important}
+  .editbar{padding:4px 8px}
+}
+
+/* v0.14 top-bar tidy */
+.top{flex-wrap:nowrap;align-items:center}
+.top .spacer{flex:1 1 0}
+.top .buddy{margin-top:0}
+@media (min-width:601px){ .top{padding:8px 12px} .tbtn{height:56px} }
+@media (max-width:600px) and (orientation:portrait){
+  .top{padding:6px 6px 6px}
+  .top .tbtn,.top .who{align-self:center}
+}
+/* phone top bar: keep every button, adult lock visible */
+@media (max-width:600px) and (orientation:portrait){
+  .top{gap:3px;padding:6px 4px}
+  .top .tbtn{min-width:42px;padding:0 4px}
+  .top .tbtn.lock{width:42px}
+  .top .tbtn.kb{min-width:46px}
+}
+/* iPad portrait: trim top-bar spacing so the adult lock stays on screen */
+@media (min-width:601px) and (max-width:900px) and (orientation:portrait){
+  .top{gap:6px;padding:8px 8px}
+  .top .tbtn{padding:0 8px}
+  .top .buddy{width:36px;height:36px}
+}
+@media (min-width:601px) and (max-width:900px) and (orientation:portrait){ .top .buddy{display:none} }
+/* phone portrait: fewer top-bar buttons (Model and Helper move into the + menu) so the adult lock fits */
+@media (max-width:600px) and (orientation:portrait){
+  .top .tbtn.model, .top .tbtn.helper{display:none}
+}
+@media (max-width:340px) and (orientation:portrait){ .top{gap:2px;padding:6px 3px} .top .tbtn{min-width:40px} .top .tbtn.lock{width:40px} .top .who{min-width:40px;width:40px} }
+.kbottom{grid-template-columns:1.1fr 1fr 3.4fr 1.3fr 1.1fr 1.7fr}
+.kbottom .kshift{background:#eef1f3;flex-direction:column;gap:0}
+.kbottom .kshift.on{background:#ffe08a;border-color:#d9a900;box-shadow:0 2px 0 #d9a900}
+
+/* ---- teaching tools: target glow + teaching bar ---- */
+.cell.tgt-full{outline:5px solid #f2b705;outline-offset:-3px;animation:tgtpulse 2.2s ease-in-out infinite}
+.cell.tgt-soft{outline:3px dashed #e3c35a;outline-offset:-3px}
+.cell.tgt-nudge{animation:tgtnudge 1.5s ease-in-out 1}
+@keyframes tgtpulse{0%,100%{box-shadow:0 0 0 0 rgba(242,183,5,.0)}50%{box-shadow:0 0 0 7px rgba(242,183,5,.35)}}
+@keyframes tgtnudge{0%,100%{box-shadow:0 0 0 0 rgba(242,183,5,0)}40%{box-shadow:0 0 0 10px rgba(242,183,5,.5)}}
+#app.adapt-still .cell.tgt-full{animation:none}
+.tab.tgt-tab::after{content:"";position:absolute;top:4px;right:6px;width:12px;height:12px;border-radius:50%;background:#f2b705}
+.tab{position:relative}
+.teachbar{display:flex;align-items:center;gap:6px;padding:4px 8px;background:#fff8e1;border-top:1px solid #ecd9a0;border-bottom:1px solid #ecd9a0;flex:0 0 auto;overflow-x:auto}
+.teachbar .tb-target{min-height:44px;border:1.5px solid #d9b64a;background:#fff;border-radius:12px;padding:0 12px;font-size:17px;white-space:nowrap}
+.teachbar .tb-fade{color:#7a6a30;font-size:14px}
+.teachbar .tb-lbl{font-weight:800;color:#6b5a20;font-size:15px}
+.teachbar .tb-p{min-height:44px;min-width:52px;border:1.5px solid #c9d2d8;background:#fff;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 8px;line-height:1.05}
+.teachbar .tb-p b{font-size:18px}.teachbar .tb-p span{font-size:11px;color:#556}
+.teachbar .tb-x{min-height:44px;min-width:44px;border:0;background:transparent;font-size:20px;color:#777;margin-left:auto}
+.tgtgrid{max-height:46vh;overflow:auto}
+@media (max-width:600px) and (orientation:portrait){ .teachbar .tb-p span{display:none} .teachbar .tb-p{min-width:44px} }
+.chip img.pic{width:30px;height:30px;object-fit:contain} .tpred .cell img.pic{object-fit:contain}
+/* keep 44px tap targets */
+@media (max-width:600px) and (orientation:portrait){
+  .top .tbtn{min-width:44px}
+  .top .tbtn.lock{width:44px}
+}
+.kbottom{grid-template-columns:minmax(44px,1fr) minmax(44px,1fr) minmax(60px,3.2fr) minmax(44px,1.2fr) minmax(44px,1fr) minmax(56px,1.6fr)}
+.tw img.pic{height:36px;width:36px;object-fit:contain}
+@media (max-width:374px){ .tkb .krow{gap:3px} .tkb{padding-left:3px;padding-right:3px} }
+@media (max-width:430px){ .kbottom .kspeak{font-size:14px;gap:3px;padding:0 2px} .kbottom .kspeak .emoji{font-size:15px} }
+@media (max-width:430px){ .kbottom{grid-template-columns:minmax(44px,.9fr) minmax(44px,.9fr) minmax(56px,2.6fr) minmax(44px,1fr) minmax(44px,.9fr) minmax(64px,1.8fr)} }
+#app.kbopen .chispirow{display:none}
+@media (max-width:600px) and (orientation:portrait){ .teachbar{gap:4px;padding:4px 4px} .teachbar .tb-target{padding:0 8px;font-size:15px} .teachbar .tb-fade{display:none} .teachbar .tb-lbl{font-size:12px} .teachbar .tb-x{min-width:36px;margin-left:0} }
+@media (max-width:600px) and (orientation:portrait){ .teachbar .tb-lbl{display:none} }
+.stylesel{gap:12px;align-items:stretch}
+.styleopt{display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid #c9d2d8;background:#fff;border-radius:14px;padding:10px 14px;min-width:180px}
+.styleopt.on{border-color:#1f9d6a;box-shadow:0 0 0 3px rgba(31,157,106,.25)}
+.styleopt .so-pics{display:flex;gap:6px;align-items:center}
+.styleopt .so-pics img,.styleopt .so-pics .emoji{width:44px;height:44px;object-fit:contain;font-size:38px;line-height:44px}
+.mini .mini-pic, .mini img.pic{width:30px;height:30px;object-fit:contain}
+
+/* ======================================================================
+   v0.15 — the word is on every picture button (built-in symbols and added photos),
+   big, bold and dark; plus the "big word when tapped" card.
+   Word size (profile setting) scales the words: --ws. Large is the default.
+   ====================================================================== */
+#app{--ws:1.18}
+#app.word-small{--ws:.85}
+#app.word-medium{--ws:1}
+#app.word-large{--ws:1.18}
+#app.word-xl{--ws:1.4}
+
+/* label band at the bottom of each button */
+.cell > .lb{flex:0 0 auto;align-self:stretch;margin:0 -0px;padding:3px 4px 5px;
+  font-weight:900;color:#0b1217;line-height:1.05;text-align:center;letter-spacing:.005em;
+  background:rgba(255,255,255,.94);border-top:1.5px solid rgba(20,40,55,.10);
+  font-size:calc(var(--ws) * clamp(19px,2.3vw,28px));overflow-wrap:normal;word-break:normal;hyphens:none}
+.cell > img.pic,.cell > .emoji{flex:1 1 auto;min-height:0}
+.cell > img.pic{max-height:100%;max-width:86%;object-fit:contain}
+.cell > img.pic.sym{max-height:100%}
+.cell{padding-top:9px;gap:3px}
+.cell.c-stop > .lb,.cell.c-yes > .lb{color:#0b1217}
+#app.adapt-contrast .cell > .lb{color:#000;border-top-color:#000}
+/* "Pictures only" reading used to hide the words; now the words always show so he can see and read them */
+#app.adapt-pics .cell .lb{position:static;width:auto;height:auto;overflow:visible;clip:auto}
+#app.adapt-pics .cell > img.pic{max-height:100%}
+
+/* needs strip (short buttons) */
+.needs .cell > .lb{font-size:calc(var(--ws) * clamp(17px,2vw,24px));padding:2px 3px 3px}
+.often .cell > .lb{font-size:calc(var(--ws) * 19px)}
+.tpred .cell > .lb{font-size:calc(var(--ws) * clamp(17px,2vw,24px));background:none;border-top:0;align-self:center;flex:0 1 auto}
+.yn .cell > .lb{font-size:calc(var(--ws) * clamp(30px,3.6vw,44px))}
+
+@media (orientation: portrait){
+  .often .cell > .lb{font-size:calc(var(--ws) * 17px)}
+}
+@media (max-width:600px) and (orientation:portrait){
+  .needs .cell{height:72px}
+  .needs .cell > .lb{font-size:calc(var(--ws) * 15px);padding:1px 2px 2px}
+  .cell > .lb{font-size:calc(var(--ws) * 18px);padding:2px 3px 3px}
+  .yn .cell > .lb{font-size:calc(var(--ws) * 26px);background:none;border-top:0;align-self:center;flex:0 1 auto}
+  .often .cell > .lb{font-size:calc(var(--ws) * 15px)}
+  .cell{padding-top:7px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  .needs .cell > .lb{font-size:calc(var(--ws) * 13px)}
+  .cell > .lb{font-size:calc(var(--ws) * 16px)}
+}
+
+/* sentence bar: word UNDER its picture */
+.tdisp .tw.stack{flex-direction:column;justify-content:center;align-items:center;gap:0;padding:2px 10px;line-height:1}
+.tdisp .tw.stack .tw-w{font-size:calc(var(--ws) * .62em);font-weight:900;color:#0b1217;white-space:nowrap}
+.tdisp .tw.stack .emoji{font-size:.9em}
+.tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:34px;width:34px;object-fit:contain}
+
+/* big word when tapped */
+.wordpop{position:fixed;inset:0;z-index:95;pointer-events:none;background:rgba(12,26,36,.55);display:flex;align-items:center;justify-content:center;
+  padding:20px;animation:wpIn .16s ease-out}
+.wordpop.out{animation:wpOut .18s ease-in forwards}
+@keyframes wpIn{from{opacity:0}to{opacity:1}}
+@keyframes wpOut{from{opacity:1}to{opacity:0}}
+.wp-card{position:relative;background:#fff;border-radius:30px;border:2px solid #d5dde2;box-shadow:0 18px 50px rgba(0,0,0,.35);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;overflow:hidden;
+  width:min(560px,86vw);padding:34px 28px 26px;animation:wpCard .22s ease-out}
+.wp-card::before{content:"";position:absolute;left:0;right:0;top:0;height:14px;background:var(--band,#bbb)}
+@keyframes wpCard{from{transform:scale(.94)}to{transform:scale(1)}}
+.wp-pic{display:flex;align-items:center;justify-content:center;width:100%;height:min(40vh,340px)}
+.wp-pic img.pic,.wp-pic img{max-width:90%;max-height:100%;object-fit:contain;border-radius:16px}
+.wp-pic .emoji{font-size:min(30vh,240px);line-height:1}
+.wp-word{font-weight:900;color:#0b1217;text-align:center;line-height:1.1;border-radius:18px;padding:6px 26px;
+  font-size:calc(var(--ws,1.18) * clamp(44px,8.5vw,104px));overflow-wrap:normal;word-break:normal;
+  transition:background-color .35s ease, box-shadow .35s ease}
+.wp-word.lit{background:#fff1a8;box-shadow:0 0 0 6px #fff1a8}
+@media (max-width:600px) and (orientation:portrait){
+  .wp-card{width:min(340px,90vw);padding:28px 16px 20px;border-radius:26px}
+  .wp-pic{height:min(34vh,280px)}
+  .wp-word{font-size:calc(var(--ws,1.18) * clamp(40px,13vw,72px));padding:4px 16px}
+  .tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:26px;width:26px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  .wp-card{flex-direction:row;gap:26px;width:min(720px,90vw);padding:22px 26px}
+  .wp-pic{height:min(60vh,240px);width:auto;flex:0 1 40%}
+}
+#app.adapt-still ~ .wordpop,.wordpop.still{animation:none}
+
+/* v0.15: sentence bar gets a little more height for picture-over-word */
+.msgbar{height:84px}
+@media (max-width:600px) and (orientation:portrait){ .msgbar{height:72px} }
+@media (max-height:500px) and (orientation:landscape){ .msgbar{height:62px} }
+.tdisp .tw.stack{padding:3px 12px}
+.tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:40px;width:40px}
+.tdisp .tw.stack .emoji{font-size:1em}
+.tdisp .tw.stack .tw-w{font-size:calc(var(--ws) * .66em)}
+@media (max-width:600px) and (orientation:portrait){
+  .tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:30px;width:30px}
+}
+
+/* v0.15: sentence bar — picture on top, its word clearly underneath */
+.msgbar{height:92px}
+.msgbar .tdisp{align-items:stretch;padding:5px 10px}
+.tdisp .tw.stack{align-self:stretch;min-width:76px;padding:2px 12px 3px;gap:1px;background:#f3f6f8}
+.tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:44px;width:auto;max-width:90px;object-fit:contain;flex:1 1 auto;min-height:0}
+.tdisp .tw.stack .emoji{font-size:40px;flex:1 1 auto;display:flex;align-items:center}
+.tdisp .tw.stack .tw-w{flex:0 0 auto;font-size:calc(var(--ws) * 21px);font-weight:900;color:#0b1217;line-height:1.1}
+@media (max-width:600px) and (orientation:portrait){
+  .msgbar{height:64px}
+  .tdisp .tw.stack{min-width:60px;padding:1px 8px 2px}
+  .tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:26px}
+  .tdisp .tw.stack .emoji{font-size:24px}
+  .tdisp .tw.stack .tw-w{font-size:calc(var(--ws) * 15px)}
+  /* keep all 3 rows of the page on screen (v0.14 fitted exactly); smaller fixed row when needed */
+  .grid,.grid.core{grid-auto-rows:minmax(84px,84px)}
+}
+@media (max-height:500px) and (orientation:landscape){
+  .msgbar{height:66px}
+  .tdisp .tw.stack img.pic,.tdisp .tw.stack img{height:28px}
+  .tdisp .tw.stack .tw-w{font-size:calc(var(--ws) * 15px)}
+}
+.wp-card{pointer-events:auto}

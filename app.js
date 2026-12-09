@@ -5,7 +5,9 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.13.0";
+  const APP_VERSION = "0.15.0";
+  const WORD_SIZES = ["small", "medium", "large", "xl"];
+  const CH = window.TB_CHISPI_HELP;
   const CTX = window.TB_CTX, VOICE = window.TB_VOICE;
   const T = k => window.TB_I18N.t(k);
   const $ = (s, r = document) => r.querySelector(s);
@@ -42,7 +44,7 @@
       typeOn: true, kb: "abc", typeSound: "name", speakWords: true, scan: false, typed: {}, bigram: {}, qa: {},
       age: "", grade: "", comm: "", reading: "", tapSize: "large", biggerTargets: false,
       hiContrast: false, bigSymbols: false, volume: 1, calmColors: false, reduceMotion: false,
-      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0
+      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large"
     };
   }
   let S = load();
@@ -143,6 +145,7 @@
     if (p.bigSymbols) c.push("adapt-bigsym");
     if (p.calmColors) c.push("adapt-calm");
     if (p.reduceMotion) c.push("adapt-still");
+    c.push("word-" + (WORD_SIZES.includes(p.wordSize) ? p.wordSize : "large"));   // v0.15 word size
     return c.join(" ");
   }
   function autoSave(p) {
@@ -165,6 +168,7 @@
     CTX.hereCells(CTX.current(p)).forEach(c => list.push(Object.assign({ page: "here" }, c)));
     return list.map(b => applyEdit(p, b));
   }
+  const findCustom = (p, id) => (p.custom || []).find(c => c.id === id) || null;
   function applyEdit(p, b) {
     const e = p && p.edits && p.edits[b.id];
     return e ? Object.assign({}, b, e) : b;
@@ -184,11 +188,16 @@
     const place = CTX.current(p), pl = CTX.byId(place);
     const pages = V.pages.map(pg => ({ id: pg.id, e: pg.e, en: pg.en, es: pg.es, cells: pg.cells.slice(), cols: pg.cols }));
     if (p.custom && p.custom.length) {
-      const cells = p.custom.slice(0, 10);
+      const cells = p.custom.slice(0, 30);
       while (cells.length < 10) cells.push(null);
       pages.push({ id: "mine", e: "🧡", en: "My words", es: "Mis palabras", cells });
     }
     pages.push({ id: "here", e: pl.e, en: pl.en.split(" / ")[0], es: pl.es.split(" / ")[0], cells: CTX.hereCells(place), here: true });
+    (p.pages2 || []).forEach(up => {
+      const cells = (up.items || []).map(id => findCustom(p, id)).filter(Boolean);
+      while (cells.length < 10) cells.push(null);
+      pages.push({ id: up.id, e: up.e || "📁", en: up.en, es: up.es || up.en, cells, user: true });
+    });
     const cnt = p.counts || {}, rank = placeRank(p);
     pages.forEach(pg => { if (CTX.FRINGE_PAGES.includes(pg.id) || pg.id === "here") pg.cells = CTX.orderCells(pg.cells, (pl.pri || {})[pg.id], cnt, c => visible(p, c), rank); });
     const order = CTX.pageOrder(place, pages.map(x => x.id));
@@ -218,7 +227,7 @@
     p = p || P(); lastSpoken = text; opt = opt || {};
     if (p && p.voiceOn === false && !opt.force) {   // Voice OFF: no speech, the message still shows as large text
       window.__tbSilent = (window.__tbSilent || []).concat(text);
-      if (text && !opt.key) showBig(text);
+      if (text && !opt.key && !opt.noBig) showBig(text);
       return false;
     }
     window.__tbSpoken = (window.__tbSpoken || []).concat(text); // test hook
@@ -229,6 +238,8 @@
       const v = pickVoice(p); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = p.lang === "es" ? "es-MX" : "en-US";
       u.rate = p.rate || VOICE.NATURAL.rate; u.pitch = p.pitch || VOICE.NATURAL.pitch; u.volume = (p.volume == null ? 1 : Math.max(0, Math.min(1, +p.volume)));
       window.__tbLastUtter = { text, voice: v ? v.name : "", lang: u.lang, rate: u.rate, pitch: u.pitch };
+      if (opt.onstart) u.onstart = opt.onstart;
+      if (opt.onend) u.onend = () => opt.onend();
       speechSynthesis.speak(u); return true;
     } catch (e) { return false; }
   }
@@ -275,6 +286,7 @@
   }
 
   // ---------- state for the board ----------
+  let editMode = false;
   let prevPage = "fav", lastPlace = "", page = "fav", sentence = [], glowIds = [], askedQ = "", askedAt = 0, glowTimer = 0, askedIntent = "", askedWhy = "", modelMode = false;
 
   // ---------- long press ----------
@@ -289,7 +301,81 @@
     return el;
   }
 
+  // ---------- v0.15: big word when a picture is tapped ----------
+  // Shows the tapped picture with its word big underneath, on a dimmed board, for about 2 seconds
+  // while the voice says it. The word gets a gentle highlight while it is spoken.
+  let wordPopTimer = 0, wordPopEndTimer = 0, wordPopShownAt = 0;
+  function showWordPop(p, b) {
+    if (!p || p.bigWordTap === false || editMode) return false;
+    const old = $("#wordPop"); old && old.remove();
+    clearTimeout(wordPopTimer); clearTimeout(wordPopEndTimer);
+    const word = prettyLabel(p, b);
+    const card = h("div", { class: "wp-card c-" + (b.cat || "noun") },
+      h("div", { class: "wp-pic" }, picEl(p, b, "wp-img")),
+      h("div", { class: "wp-word", id: "wpWord" }, word));
+    const ov = h("div", { class: "wordpop word-" + (WORD_SIZES.includes(p.wordSize) ? p.wordSize : "large") + (p.reduceMotion ? " still" : ""), id: "wordPop", role: "status", "aria-live": "polite", "aria-label": word }, card);
+    ov.addEventListener("pointerdown", () => hideWordPop());   // a tap on it closes it early
+    document.body.appendChild(ov);
+    wordPopShownAt = Date.now();
+    // if speech never reports back (no voice engine), still highlight the word gently
+    wordPopTimer = setTimeout(() => { const w = $("#wpWord"); if (w && !w.dataset.spoke) w.classList.add("lit"); }, 250);
+    wordPopEndTimer = setTimeout(hideWordPop, 2100);
+    return true;
+  }
+  function wordPopLit(on) {
+    const w = $("#wpWord"); if (!w) return;
+    w.dataset.spoke = "1"; w.classList.toggle("lit", !!on);
+  }
+  function wordPopSpoken() {   // speech finished: ease the highlight off, keep the card to ~2 s total
+    const w = $("#wpWord"); if (w) { w.dataset.spoke = "1"; setTimeout(() => w.classList.remove("lit"), 350); }
+    const left = 2100 - (Date.now() - wordPopShownAt);
+    if (left < 600) { clearTimeout(wordPopEndTimer); wordPopEndTimer = setTimeout(hideWordPop, 600); }
+  }
+  function hideWordPop() {
+    clearTimeout(wordPopTimer); clearTimeout(wordPopEndTimer);
+    const ov = $("#wordPop"); if (!ov) return;
+    if (P() && P().reduceMotion) { ov.remove(); return; }
+    ov.classList.add("out"); setTimeout(() => ov.remove(), 180);
+  }
+
+  // ---------- v0.15: fit each button word to its button (never break a word in the middle) ----------
+  let fitQueued = false;
+  function fitLabels(root) {
+    (root || document).querySelectorAll(".cell > .lb").forEach(lb => {
+      lb.style.fontSize = "";
+      const box = lb.parentElement;
+      let size = parseFloat(getComputedStyle(lb).fontSize), guard = 0;
+      // width: the label text must fit inside the button; height: the picture + label must fit inside the button
+      const fits = () => lb.scrollWidth <= lb.clientWidth + 0.5 && box.scrollHeight <= box.clientHeight + 1;
+      while (!fits() && size > 11 && guard++ < 24) { size -= 1; lb.style.fontSize = size + "px"; }
+      // whole words may wrap onto 2 lines ("apple slices"); one long word shrinks instead
+    });
+  }
+  function queueFit() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitLabels(); }); }
+  window.addEventListener("resize", queueFit);
+  window.addEventListener("orientationchange", queueFit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueFit);
+
   // ---------- render: button cell ----------
+
+  // ---------- picture for a button: real photo > chosen symbol > symbol-library default > emoji ----------
+  const SYM = () => window.TB_SYMBOLS || { list: [], board: {}, cats: [] };
+  const symPath = k => k ? "symbols/" + k + ".svg" : "";
+  function autoSymbol(b) {
+    const S_ = SYM(); if (!S_.list.length) return "";
+    const k = S_.board[b.id]; if (k) return k;
+    const w = String(b.en || b.label || "").toLowerCase().trim();
+    const hit = S_.list.find(x => x.w === w); return hit ? hit.k : "";
+  }
+  function picEl(p, b, cls) {
+    if (b.img) return h("img", { class: "pic " + (cls || ""), src: b.img, alt: "" });
+    const style = (p && p.picStyle) || "symbols";
+    if (style !== "emoji") {
+      const k = b.sym || autoSymbol(b);
+      if (k) return h("img", { class: "pic sym " + (cls || ""), src: symPath(k), alt: "", draggable: "false" });
+    }
+    return h("span", { class: "emoji " + (cls || "") }, b.e || "⬜");
+  }
   function cell(p, b, extraClass) {
     if (!b) return h("div", { class: "cell empty" });
     const vis = visible(p, b);
@@ -297,17 +383,29 @@
       class: "cell c-" + (b.cat || "noun") + (vis ? "" : " masked") + (glowIds.includes(b.id) ? " glow" : "") + (extraClass ? " " + extraClass : ""),
       "data-id": b.id, "aria-label": prettyLabel(p, b)
     },
-      b.img ? h("img", { class: "pic", src: b.img, alt: "" }) : h("span", { class: "emoji" }, b.e || "⬜"),
+      picEl(p, b),
       h("span", { class: "lb" }, prettyLabel(p, b)));
     c.addEventListener("click", () => tap(p, b, c));
+    if (editMode) c.classList.add("edit-target");
     return c;
   }
 
   function tap(p, b, el) {
+    if (editMode) { openButtonEditor(p, b); return; }
     const word = spoken(p, b);
-    say(word, p);
+    const popped = showWordPop(p, b);   // v0.15: big picture + word while it is spoken
+    say(word, p, popped ? { noBig: true, onstart: () => wordPopLit(true), onend: () => wordPopSpoken() } : {});
     el && (el.classList.remove("said"), void el.offsetWidth, el.classList.add("said"));
-    if (modelMode) { modelFlash(el); return; }
+    if (modelMode) {
+      modelFlash(el);
+      if (p.modelAdds !== false) {   // aided language input: the modeled word also shows in the message bar
+        sentence.push(Object.assign({}, b, { modeled: true }));
+        if (sentence.length > 12) sentence = sentence.slice(-12);
+        renderStrip(p); renderChispiRow(p);
+      }
+      p.log.push({ t: Date.now(), id: "_model", w: label(p, b), pg: "model", q: "", m: "", mode: "model" });
+      save(); return;
+    }
     const answered = glowIds.length && askedQ && (Date.now() - askedAt < 60000);
     const answeredGlow = answered && glowIds.includes(b.id);
     if (answeredGlow && askedIntent) { const q = (p.qa[askedIntent] = p.qa[askedIntent] || {}); q[b.id] = (q[b.id] || 0) + 1; }
@@ -318,11 +416,15 @@
       q: answered ? askedQ : "", m: answered ? (answeredGlow ? "lit" : "other") : "" });
     if (p.log.length > 8000) p.log.splice(0, p.log.length - 8000);
     save();
-    if (p.strip || p.level >= 3) {
+    {
       sentence.push(b);
-      const max = p.stripMax || (p.comm === "phrases" ? 3 : 0);
-      if (max && sentence.length > max) sentence = sentence.slice(-max);
-      renderStrip(p);
+      const max = 12;
+      if (sentence.length > max) sentence = sentence.slice(-max);
+      renderStrip(p); renderChispiRow(p);
+    }
+    const tg = targetOf(p);
+    if (tg && tg.fade !== "off" && b.id !== tg.id) {   // errorless hint: gently bring attention back to the target
+      document.querySelectorAll('.cell[data-id="' + CSS.escape(tg.id) + '"]').forEach(c => { c.classList.remove("tgt-nudge"); void c.offsetWidth; c.classList.add("tgt-nudge"); setTimeout(() => c.classList.remove("tgt-nudge"), 1600); });
     }
     if (answered) {
       chime("big"); sparkle(el); buddySay(praise(p), "party"); clearGlow();
@@ -364,14 +466,25 @@
       p.scan ? h("button", { class: "tbtn", onclick: startScan, "aria-label": "Partner scanning" }, h("span", { class: "emoji" }, "👆")) : null,
       h("button", { class: "tbtn model" + (modelMode ? " on" : ""), onclick: toggleModel, "aria-label": "Model mode", "aria-pressed": modelMode ? "true" : "false" }, h("span", { class: "emoji" }, "🧑‍🏫"), h("span", { class: "t" }, modelMode ? "MODEL ON" : "")),
       h("button", { class: "tbtn helper", onclick: openHelper, "aria-label": "Chispi helper" }, h("span", { class: "emoji" }, "💡"), h("span", { class: "t" }, "Helper")),
+      h("button", { class: "tbtn addbtn", id: "addBtn", onclick: () => openAddEdit(null), "aria-label": "Add or edit buttons" }, h("span", { class: "plus" }, "＋"), h("span", { class: "t" }, es ? "Agregar" : "Add")),
       holdable(h("button", { class: "tbtn lock", "aria-label": "Adult (hold 2 seconds)" }, h("span", { class: "emoji" }, levelHint(p) ? "🔔" : "🔒")), 2000, () => renderAdmin("student"))
     );
     app.appendChild(top);
+    if (editMode) app.appendChild(h("div", { class: "editbar", id: "editBar" },
+      h("span", { class: "eb-t" }, "✏️ Edit mode: tap a button to change it"),
+      h("button", { class: "btn ok", id: "ebAdd", onclick: () => openButtonEditor(p, null) }, "＋ Add button"),
+      h("button", { class: "btn", id: "ebPage", onclick: () => openPageEditor(p, null) }, "📁 Add page"),
+      h("button", { class: "btn", id: "ebPhotos", onclick: () => openPhotoLibrary(null) }, "🖼️ My Photos"),
+      h("button", { class: "btn pri", id: "ebDone", onclick: () => { editMode = false; renderBoard(); } }, "✓ Done")));
+
     // message bar: always visible. Typed text and tapped words land here, large, and are spoken (or shown big when voice is off).
     app.appendChild(h("div", { class: "msgbar", id: "msgbar" }, h("div", { class: "tdisp", id: "tdisp" }),
       h("button", { class: "tbtn speak tt", id: "tSpeak", onclick: () => speakMsg(p), "aria-label": "Speak" }, h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), h("span", { class: "t" }, es ? "Decir" : (p.voiceOn === false ? "Show" : "Speak"))),
       h("button", { class: "tbtn tt dark", id: "tBack", onclick: () => { if (typed) typed = typed.slice(0, -1); else sentence.pop(); drawType(p); }, "aria-label": "Backspace" }, "⌫"),
-      h("button", { class: "tbtn tt dark", id: "tClear", onclick: () => { typed = ""; sentence = []; drawType(p); }, "aria-label": "Clear" }, "✕")));
+      h("button", { class: "tbtn tt dark", id: "tClear", onclick: () => { typed = ""; sentence = []; msgOrder = []; drawType(p); }, "aria-label": "Clear" }, "✕")));
+
+    // Chispi suggestions row (offline, rule-based suggestions: next words, sentence starters, place phrases)
+    app.appendChild(h("div", { class: "chispirow", id: "chispirow" }));
 
     // needs strip
     app.appendChild(h("div", { class: "needs" }, V.needs.map(b => cell(p, applyEdit(p, b)))));
@@ -387,17 +500,19 @@
     const often = h("div", { class: "often", id: "often" });
     const grid = h("div", { class: "grid", id: "grid" });
     app.appendChild(h("div", { class: "main" }, yn, h("div", { class: "right" }, tabs, asked, often, grid)));
-    lastPlace = CTX.current(p); renderGrid(p); renderStrip(p); renderOften(p);
+    lastPlace = CTX.current(p); renderGrid(p); renderStrip(p); renderOften(p); renderChispiRow(p); renderTeachBar(p); applyTargetGlow(p); queueFit();
   }
   function renderGrid(p) {
     const pages = pagesFor(p), pg = pages.find(x => x.id === page) || pages[0];
     document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === (page === "type" ? "type" : pg.id)));
     const g = $("#grid"); g.innerHTML = "";
     $("#app").classList.toggle("kbopen", page === "type");
-    if (page === "type") { g.className = "grid typepane"; renderType(p, g); renderOften(p); markHints(p); return; }
+    $("#app").classList.toggle("editmode", editMode);
+    if (page === "type") { g.className = "grid typepane"; renderType(p, g); renderOften(p); markHints(p); queueFit(); return; }
     g.className = "grid" + (pg.cols ? " core" : "");
     pg.cells.forEach(c => g.appendChild(cell(p, c ? applyEdit(p, Object.assign({ page: pg.id }, c)) : null)));
-    renderOften(p); markHints(p);
+    applyTargetGlow(p);
+    renderOften(p); markHints(p); queueFit();
   }
   function renderStrip(p) { drawType(p); }
   function speakMsg(p) { if (typed.trim()) typeSpeak(p); else speakSentence(p); }
@@ -507,40 +622,41 @@
     const es = p.lang === "es";
     const kb = h("div", { class: "tkb " + p.kb, id: "tkb" });
     const key = (ch, cls, text, fn) => h("button", { class: "key " + cls, "data-k": ch, onclick: fn }, text);
-    const letter = ch => key(ch, "ltr " + ("aeiou".includes(ch) ? "vow" : "con"), ch.toUpperCase(), () => typeKey(p, ch));
+    const letter = ch => key(ch, "ltr " + ("aeiou".includes(ch) ? "vow" : "con"), shiftOn ? ch.toUpperCase() : ch, () => typeKey(p, ch));
     if (p.kb === "qwerty") {
-      ["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach(row => kb.appendChild(h("div", { class: "krow" }, [...row].map(letter))));
+      const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+      rows.forEach(row => kb.appendChild(h("div", { class: "krow" + (row === "asdfghjkl" ? " r2" : row === "zxcvbnm" ? " r3" : "") }, [...row].map(letter))));
     } else {
-      [..."abcdefghijklmnopqrstuvwxyz"].forEach(c => kb.appendChild(letter(c)));
+      const rows = ["abcdefg", "hijklmn", "opqrstu", "vwxyz"];
+      rows.forEach(row => kb.appendChild(h("div", { class: "krow" }, [...row].map(letter))));
     }
     const bottom = h("div", { class: "kbottom" },
-      h("button", { class: "key kbt", id: "kbToggle", onclick: () => { p.kb = p.kb === "abc" ? "qwerty" : "abc"; save(); renderGrid(p); }, "aria-label": "Switch keyboard layout" }, p.kb === "abc" ? "QWERTY" : "ABC"),
+      h("button", { class: "key kbt", id: "kbToggle", onclick: () => { p.kb = p.kb === "abc" ? "qwerty" : "abc"; save(); renderGrid(p); }, "aria-label": "Switch keyboard layout" }, h("span", { class: "kbt-l" }, p.kb === "abc" ? "QWERTY" : "ABC")),
+      h("button", { class: "key kshift" + (shiftOn ? " on" : ""), id: "kShift", "aria-pressed": shiftOn ? "true" : "false", "aria-label": "Capital letter",
+        onclick: () => { shiftOn = !shiftOn; renderGrid(p); } }, [h("span", { class: "bks-i" }, "⇧"), h("span", { class: "bks-l" }, shiftOn ? "ABC" : "abc")]),
       key(" ", "spc", es ? "espacio" : "space", () => typeSpace(p)),
-      key("bs", "bks", "⌫", () => { if (typed) typed = typed.slice(0, -1); else sentence.pop(); drawType(p); }),
-      h("button", { class: "key kspeak", id: "kSpeak", onclick: () => speakMsg(p), "aria-label": "Speak" }, h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), es ? "Decir" : (p.voiceOn === false ? "Show" : "Speak")));
+      key("bs", "bks", [h("span", { class: "bks-i" }, "⌫"), h("span", { class: "bks-l" }, es ? "borrar" : "delete")], () => { if (typed) { typed = typed.slice(0, -1); } else sentence.pop(); drawType(p); }),
+      h("button", { class: "key kclear", id: "kClear", onclick: () => { typed = ""; sentence = []; msgOrder = []; drawType(p); }, "aria-label": "Clear" }, [h("span", { class: "emoji" }, "✕"), h("span", { class: "bks-l" }, es ? "limpiar" : "clear")]),
+      h("button", { class: "key kspeak", id: "kSpeak", onclick: () => speakMsg(p), "aria-label": "Speak" }, [h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), es ? "Decir" : (p.voiceOn === false ? "Show" : "Speak")]));
     add(g, h("div", { class: "tpred", id: "tpred" }), kb, bottom);
     drawType(p);
   }
   function drawType(p) {
     const d = $("#tdisp"); if (!d) return;
     const lex = lexicon(p); d.innerHTML = "";
-    sentence.forEach(b => d.appendChild(h("span", { class: "tw sent" }, b.img ? h("img", { src: b.img, style: "height:36px" }) : h("span", { class: "emoji" }, b.e), prettyLabel(p, b))));
-    const parts = typed.split(" ");
-    parts.forEach((w, i) => {
-      const last = i === parts.length - 1;
-      if (!w && !last) return;
-      const e = lex.get(w.toLowerCase());
-      if (!last && e) d.appendChild(h("span", { class: "tw" }, e.img ? h("img", { src: e.img, style: "height:36px" }) : h("span", { class: "emoji" }, e.e), prettyWord(w)));
-      else if (w) d.appendChild(h("span", { class: "tw plain" }, prettyWord(w)));
+    messageItems(p).forEach(it => {
+      if (it.b) d.appendChild(h("span", { class: "tw sent stack" }, it.b.img ? h("img", { src: it.b.img, style: "height:36px" }) : picEl(p, it.b), h("span", { class: "tw-w" }, prettyLabel(p, it.b))));
+      else { const e = lex.get(it.w.toLowerCase()); d.appendChild(e ? h("span", { class: "tw" }, e.img ? h("img", { src: e.img, style: "height:36px" }) : (e.id && !/^(t_|x_|ai_)/.test(e.id) ? picEl(p, e) : wordPic(p, it.w, e.e)), prettyWord(it.w)) : h("span", { class: "tw plain" }, prettyWord(it.w))); }
     });
     d.appendChild(h("span", { class: "caret" }));
     if (!typed && !sentence.length) d.appendChild(h("span", { class: "ph2" }, p.lang === "es" ? "Toca ABC o una palabra…" : "Tap ABC or a word…"));
     d.scrollLeft = d.scrollWidth;
+    queueFit();
     const pr = $("#tpred"); if (!pr) return;
     pr.innerHTML = "";
     predict(p, typed).forEach(e => {
       const c = h("button", { class: "cell c-" + (e.cat || "noun"), "aria-label": prettyWord(e.w), "data-w": e.w },
-        e.img ? h("img", { class: "pic", src: e.img, alt: "" }) : h("span", { class: "emoji" }, e.e || "✏️"), h("span", { class: "lb" }, prettyWord(e.w)));
+        e.img ? h("img", { class: "pic", src: e.img, alt: "" }) : (e.id && !/^(t_|x_|ai_)/.test(e.id) ? picEl(p, e) : wordPic(p, e.w, e.e || "✏️")), h("span", { class: "lb" }, prettyWord(e.w)));
       c.addEventListener("click", () => pickPred(p, e)); pr.appendChild(c);
     });
     clearTimeout(aiTimer);
@@ -549,10 +665,17 @@
     }
   }
   function drawTypeNoAI(p) { const save = S.ai.hints; S.ai.hints = false; drawType(p); S.ai.hints = save; }
+  // Letter names spelled the way voices say them (a bare capital "A" is read as "capital A" by many voices)
+  const LETTER_SAY = { a: "ay", b: "bee", c: "see", d: "dee", e: "ee", f: "eff", g: "jee", h: "aitch", i: "eye", j: "jay", k: "kay", l: "ell",
+    m: "em", n: "en", o: "oh", p: "pee", q: "cue", r: "ar", s: "ess", t: "tee", u: "you", v: "vee", w: "double you", x: "ex", y: "why", z: "zee" };
+  let shiftOn = false;
   function typeKey(p, ch) {
-    typed += ch; aiPreds = [];
-    if (p.typeSound === "name") say(ch.toUpperCase(), p, { key: true }); else if (p.typeSound === "sound") say(PHON[ch] || ch, p, { key: true });
-    el_press(ch); drawType(p);
+    let shifted = false;
+    if (shiftOn && /^[a-z]$/.test(ch)) { ch = ch.toUpperCase(); shiftOn = false; shifted = true; }
+    typed += ch; aiPreds = []; msgSyncTyped();
+    if (p.typeSound === "name") say((ch !== ch.toLowerCase() ? "capital " : "") + (LETTER_SAY[ch.toLowerCase()] || ch), p, { key: true }); else if (p.typeSound === "sound") say(PHON[ch] || ch, p, { key: true });
+    el_press(ch.toLowerCase());
+    if (shifted) renderGrid(p); else drawType(p);
   }
   function el_press(ch) { const k = document.querySelector('.key[data-k="' + ch + '"]'); if (k) { k.classList.add("said"); setTimeout(() => k.classList.remove("said"), 400); } }
   function typeSpace(p) {
@@ -561,11 +684,11 @@
     if (p.speakWords) say(prettyWord(w), p, { key: true });
     pushRecent(p, w);
     if (!modelMode) { learnWord(p, w); trackType(p, "_word", w); save(); }
-    typed += " "; aiPreds = []; drawType(p);
+    typed += " "; aiPreds = []; msgSyncTyped(); drawType(p);
   }
   function pickPred(p, e) {
     const base = (!typed || typed.endsWith(" ")) ? typed : typed.slice(0, typed.lastIndexOf(" ") + 1);
-    typed = base + e.w + " "; aiPreds = [];
+    typed = base + e.w + " "; aiPreds = []; msgSyncTyped();
     say(e.w, p, { key: true }); pushRecent(p, e.w);
     if (!modelMode) {
       if (e.id && !/^(t_|x_|ai_)/.test(e.id)) p.counts[e.id] = (p.counts[e.id] || 0) + 1; else learnWord(p, e.w);
@@ -573,7 +696,28 @@
     }
     chime("small"); drawType(p);
   }
-  function msgText(p) { return prettyWord([...sentence.map(b => spoken(p, b)), typed.trim()].filter(Boolean).join(" ")); }
+  // ---- ordered message: tapped buttons (sentence) + typed text, in the order they were added ----
+  let msgOrder = [];   // entries: {k:"b", b} or {k:"t"} (the typed text lives in `typed`)
+  function msgSyncTyped() { if (typed && !msgOrder.some(x => x.k === "t")) msgOrder.push({ k: "t" }); }
+  function syncOrder() {
+    const have = new Set(msgOrder.filter(x => x.k === "b").map(x => x.b));
+    sentence.forEach(b => { if (!have.has(b)) msgOrder.push({ k: "b", b }); });
+    const inSent = new Set(sentence); msgOrder = msgOrder.filter(x => x.k === "t" || inSent.has(x.b));
+    if (typed && !msgOrder.some(x => x.k === "t")) msgOrder.push({ k: "t" });
+    if (!typed) msgOrder = msgOrder.filter(x => x.k !== "t");
+  }
+  function messageItems(p) {
+    syncOrder(); const out = [];
+    msgOrder.forEach(x => {
+      if (x.k === "b") out.push({ b: x.b });
+      else { const parts = typed.split(" "); parts.forEach((w, i) => { if (w) out.push({ w }); }); }
+    });
+    return out;
+  }
+  function messageWords(p) {   // plain lower-case words in the message (for suggestions / grammar)
+    return messageItems(p).map(it => it.b ? spoken(p, it.b) : it.w).join(" ").toLowerCase().trim();
+  }
+  function msgText(p) { return prettyWord(messageItems(p).map(it => it.b ? spoken(p, it.b) : it.w).join(" ").replace(/\s+/g, " ").trim()); }
   function typeSpeak(p) {
     const text = msgText(p); if (!text) return;
     say(text, p);
@@ -585,6 +729,307 @@
       trackType(p, "_typed", text); save();
     }
     drawType(p); buddySay(praise(p), "party"); chime("big"); sparkle($("#tSpeak"));
+  }
+
+
+  // =====================================================================
+  // CHISPI SUGGESTIONS (v0.14) — offline, rule-based: sentence starters, next words,
+  // place phrases, grammar smoothing. Suggestions only, not real AI.
+  // =====================================================================
+  let chispiLast = "";
+  const chispiText = p => messageWords(p);
+  function chispiState(p) {
+    const counts = {};
+    const byId = new Map(allButtons(p).map(b => [b.id, b]));
+    Object.entries(p.counts || {}).forEach(([id, n]) => { const b = byId.get(id); if (b) { const w = label(p, b).toLowerCase(); counts[w] = (counts[w] || 0) + n; } });
+    Object.entries(p.typed || {}).forEach(([w, n]) => counts[w] = (counts[w] || 0) + n);
+    return { text: chispiText(p), place: CTX.current(p), counts, bigram: p.bigram || {}, partial: page === "type" && !!typed && !typed.endsWith(" ") };
+  }
+  function addToMessage(p, text) {
+    text = String(text || "").trim(); if (!text) return;
+    if (typed && !typed.endsWith(" ")) typed += " ";
+    typed += text + " "; aiPreds = []; msgSyncTyped();
+    say(text, p, { key: true });
+    drawType(p); renderChispiRow(p);
+  }
+  // picture for a plain word (chips, predictions): symbol library first, emoji only in emoji style
+  function wordPic(p, w, emoji, cls) {
+    if (((p && p.picStyle) || "symbols") !== "emoji") {
+      const ww = String(w || "").toLowerCase().trim();
+      const k = autoSymbol({ en: ww }) || (ww.split(/\s+/).length > 1 ? autoSymbol({ en: ww.split(/\s+/).pop() }) : "");
+      if (k) return h("img", { class: "pic sym " + (cls || ""), src: symPath(k), alt: "", draggable: "false" });
+    }
+    return h("span", { class: "emoji " + (cls || "") }, emoji || "💬");
+  }
+  function chispiChip(p, s, cls, fn) {
+    return h("button", { class: "chip " + (cls || ""), "data-w": s.w, onclick: fn }, wordPic(p, s.w, s.e), h("span", { class: "cw" }, prettyWord(s.w)));
+  }
+  function renderChispiRow(p) {
+    const row = $("#chispirow"); if (!row) return;
+    p = p || P(); if (!p) return;
+    row.innerHTML = "";
+    const es = p.lang === "es";
+    const list = CH.suggest(chispiState(p), 4);
+    const av = h("button", { class: "chispi-av", id: "chispiAv", "aria-label": "Chispi suggestions", onclick: () => openChispi() },
+      h("span", { class: "cs", html: chispiSvg("happy") }), h("span", { class: "cl" }, "Chispi"));
+    const chips = h("div", { class: "chips-row", id: "chipsRow" }, list.map(s => chispiChip(p, s, s.kind === "starter" ? "starter" : "", () => addToMessage(p, s.w))));
+    row.appendChild(av); row.appendChild(chips);
+    const sig = list.map(x => x.w).join("|");
+    if (sig !== chispiLast) { row.classList.remove("pop"); void row.offsetWidth; row.classList.add("pop"); chispiLast = sig; }
+  }
+  function openChispi() {
+    const p = P(), es = p.lang === "es";
+    const old = $("#chispiSheet"); old && old.remove();
+    const place = CTX.current(p), pl = CTX.byId(place);
+    const text = chispiText(p);
+    const sm = CH.smooth(text);
+    const sugg = CH.suggest(chispiState(p), 6);
+    const close = () => ov.remove();
+    const sayClose = t => { say(t, p); close(); renderChispiRow(p); };
+    const sec = (title, kids) => h("div", { class: "csec" }, h("h3", null, title), h("div", { class: "cgrid" }, kids));
+    const body = h("div", { class: "csheet-body" });
+    if (text && sm.changed) {
+      body.appendChild(h("div", { class: "csec" }, h("h3", null, es ? "✨ Chispi sugiere una frase" : "✨ Chispi's sentence"),
+        h("div", { class: "smoothbox" }, h("div", { class: "st" }, sm.text),
+          h("button", { class: "btn ok big", id: "smoothSpeak", onclick: () => sayClose(sm.text) }, (p.voiceOn === false ? "👀 " : "🔊 ") + (es ? "Decir" : "Speak")),
+          h("button", { class: "btn big", id: "smoothUse", onclick: () => { typed = sm.text + " "; sentence = []; msgOrder = []; close(); drawType(p); renderChispiRow(p); } }, es ? "Usar" : "Use it"))));
+    }
+    body.appendChild(sec(text ? (es ? "Siguiente palabra (sugerencias)" : "Next words (suggestions)") : (es ? "Para empezar (sugerencias)" : "Ways to start (suggestions)"),
+      sugg.map(s => chispiChip(p, s, "big" + (s.kind === "starter" ? " starter" : ""), () => { addToMessage(p, s.w); close(); }))));
+    body.appendChild(sec((es ? "Frases rápidas: " : "Quick phrases: ") + pl.e + " " + (es ? pl.es : pl.en).split(" / ")[0],
+      CH.phrases(place).map(s => chispiChip(p, s, "big phrase", () => { addToMessage(p, s.w); close(); }))));
+    const ov = h("div", { class: "ov", id: "chispiSheet", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet csheet" },
+      h("div", { class: "row chead" },
+        h("span", { class: "cs big-av", html: chispiSvg("happy") }),
+        h("div", { style: "flex:1" }, h("h2", { style: "margin:0" }, es ? "Sugerencias de Chispi" : "Chispi's suggestions"),
+          h("p", { class: "cnote" }, es ? "Sugerencias simples guardadas en este aparato. No es IA en línea." : "Simple suggestions, saved on this device. Not online AI.")),
+        h("button", { class: "btn pri", id: "chispiClose", onclick: close }, "✕")),
+      body));
+    document.body.appendChild(ov);
+  }
+
+
+  // =====================================================================
+  // ADD / EDIT buttons and pages (v0.14). Adult-only: the ＋ button asks the adult to hold the lock first.
+  // =====================================================================
+  const CATS = [["noun", "Thing", "naranja"], ["verb", "Action", "verde"], ["feel", "Feeling", "azul"], ["people", "Person", "amarillo"], ["place", "Place", "lugar"], ["social", "Social", "rosa"]];
+  const CORE_FIXED = () => new Set([...V.needs, ...V.yesno].map(b => b.id).concat(V.pages.filter(pg => CTX.CORE_PAGES.includes(pg.id)).flatMap(pg => pg.cells.filter(Boolean).map(c => c.id))));
+  const isCoreButton = b => CORE_FIXED().has(b.id);
+
+  function openAddEdit(mode) {
+    // from the board ＋ : go to the edit menu (adult check done by the long-press lock already if in adult mode; from the board we ask to hold the lock)
+    openEditMenu();
+  }
+  function adultGate(next) {
+    openEditMenu();
+  }
+  function openEditMenu() {
+    const p = P(); const old = $("#editMenu"); old && old.remove();
+    const ov = h("div", { class: "ov", id: "editMenu", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet editsheet" },
+      h("div", { class: "row", style: "justify-content:space-between;margin:0" }, h("h2", { style: "margin:0" }, "＋ Add & edit"), h("button", { class: "btn pri", onclick: () => ov.remove() }, "✕")),
+      h("p", { class: "note" }, "For adults. Changes are saved for " + p.name + " on this device only."),
+      h("div", { class: "editgrid" },
+        h("button", { class: "editopt", id: "optAddButton", onclick: () => { ov.remove(); openButtonEditor(p, null); } }, h("span", { class: "eo-i" }, "＋"), h("b", null, "Add a button"), h("span", null, "Word, picture, color, page")),
+        h("button", { class: "editopt", id: "optEditBoard", onclick: () => { ov.remove(); editMode = true; renderBoard(); } }, h("span", { class: "eo-i" }, "✏️"), h("b", null, "Edit the board"), h("span", null, "Tap any button to change it")),
+        h("button", { class: "editopt", id: "optAddPage", onclick: () => { ov.remove(); openPageEditor(p, null); } }, h("span", { class: "eo-i" }, "📁"), h("b", null, "Add a page"), h("span", null, "A new folder of words")),
+        h("button", { class: "editopt", id: "optPhotos", onclick: () => { ov.remove(); openPhotoLibrary(null); } }, h("span", { class: "eo-i" }, "🖼️"), h("b", null, "My Photos"), h("span", null, "Real photos to reuse")),
+        h("button", { class: "editopt", id: "optModel", onclick: () => { ov.remove(); if (!modelMode) toggleModel(); else toast("Model mode is already on"); } }, h("span", { class: "eo-i" }, "🧑‍🏫"), h("b", null, "Model mode" + (modelMode ? " (on)" : "")), h("span", null, "You talk on the board. His taps are not counted")),
+        h("button", { class: "editopt", id: "optTarget", onclick: () => { ov.remove(); openTargetPicker(); } }, h("span", { class: "eo-i" }, "🎯"), h("b", null, "Target word"), h("span", null, "Gentle highlight + prompt level + data")),
+        h("button", { class: "editopt", id: "optHelper", onclick: () => { ov.remove(); openHelper(); } }, h("span", { class: "eo-i" }, "💡"), h("b", null, "Chispi helper"), h("span", null, "Tips and coaching for adults")),
+        h("button", { class: "editopt", id: "optBackup", onclick: () => { ov.remove(); renderAdmin("data"); } }, h("span", { class: "eo-i" }, "💾"), h("b", null, "Backup"), h("span", null, "Save or restore a file")))));
+    document.body.appendChild(ov);
+  }
+
+  // picture picker: real photo (camera/library), My Photos, symbol library, none
+  function picturePicker(p, st, onChange) {
+    const wrap = h("div", { class: "picpick" });
+    const prev = h("div", { class: "picprev", id: "picPrev" });
+    const drawPrev = () => {
+      prev.innerHTML = "";
+      if (st.img) prev.appendChild(h("img", { src: st.img, alt: "" }));
+      else if (st.sym) prev.appendChild(h("img", { src: symPath(st.sym), alt: "" }));
+      else prev.appendChild(h("span", { class: "none" }, "No picture"));
+    };
+    const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+    const lib = h("input", { type: "file", accept: "image/*", style: "display:none" });
+    const take = inp => { inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; if (!f) return; resizeImage(f, 320, data => { st.img = data; st.sym = ""; rememberPhoto(p, data); drawPrev(); onChange && onChange(); }); }); };
+    take(cam); take(lib);
+    const btn = (txt, fn, id) => h("button", { class: "btn picbtn", id, onclick: fn }, txt);
+    add(wrap, prev, h("div", { class: "picbtns" },
+      btn("📷 Take photo", () => cam.click(), "btnCamera"), btn("🖼️ Photo library", () => lib.click(), "btnLibrary"),
+      btn("🗂️ My Photos", () => openPhotoLibrary(d => { st.img = d; st.sym = ""; drawPrev(); onChange && onChange(); }), "btnMyPhotos"),
+      btn("🔤 Symbol library", () => openSymbolLibrary(k => { st.sym = k; st.img = ""; drawPrev(); onChange && onChange(); }), "btnSymbols"),
+      btn("🚫 No picture", () => { st.img = ""; st.sym = ""; st.none = true; drawPrev(); onChange && onChange(); }, "btnNoPic")), cam, lib);
+    drawPrev();
+    return wrap;
+  }
+  function resizeImage(file, size, done) {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = size; c.height = size;
+      const k = Math.max(size / img.width, size / img.height), w = img.width * k, hh = img.height * k;
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, (size - w) / 2, (size - hh) / 2, w, hh);
+      URL.revokeObjectURL(url); done(c.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast("Could not read that picture"); };
+    img.src = url;
+  }
+  function rememberPhoto(p, data) {
+    p.photos = p.photos || [];
+    if (!p.photos.includes(data)) p.photos.unshift(data);
+    if (p.photos.length > 40) p.photos.length = 40;
+    save();
+  }
+  function openPhotoLibrary(onPick) {
+    const p = P(); const old = $("#photoLib"); old && old.remove();
+    const inp = h("input", { type: "file", accept: "image/*", style: "display:none" });
+    const grid = h("div", { class: "photogrid", id: "photoGrid" });
+    const draw = () => {
+      grid.innerHTML = "";
+      const list = p.photos || [];
+      if (!list.length) grid.appendChild(h("p", { class: "note" }, "No photos yet. Tap “Add photo” to take one or choose from the photo library."));
+      list.forEach((d, i) => {
+        const t = h("button", { class: "phototile", "data-i": i, onclick: () => { if (onPick) { onPick(d); ov.remove(); } } }, h("img", { src: d, alt: "" }));
+        const del = h("button", { class: "photodel", "aria-label": "Delete photo", onclick: e => { e.stopPropagation(); p.photos.splice(i, 1); save(); draw(); } }, "✕");
+        grid.appendChild(h("div", { class: "photocell" }, t, del));
+      });
+    };
+    inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; if (f) resizeImage(f, 320, d => { rememberPhoto(p, d); draw(); }); });
+    const ov = h("div", { class: "ov", id: "photoLib", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet" },
+      h("div", { class: "row", style: "justify-content:space-between;margin:0" }, h("h2", { style: "margin:0" }, "🖼️ My Photos"), h("button", { class: "btn pri", onclick: () => ov.remove() }, "✕")),
+      h("p", null, onPick ? "Tap a photo to use it." : "Photos stay on this device. Nothing is uploaded."),
+      h("div", { class: "row" }, h("button", { class: "btn ok", id: "addPhotoBtn", onclick: () => inp.click() }, "＋ Add photo (camera or library)"), inp),
+      grid));
+    document.body.appendChild(ov); draw();
+  }
+  function openSymbolLibrary(onPick) {
+    const S_ = SYM(); const old = $("#symLib"); old && old.remove();
+    let cat = "";
+    const search = h("input", { type: "search", id: "symSearch", placeholder: "Search a word (ex: apple)", autocomplete: "off" });
+    const cats = h("div", { class: "symcats", id: "symCats" });
+    const grid = h("div", { class: "symgrid", id: "symGrid" });
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      grid.innerHTML = "";
+      const list = S_.list.filter(x => (!cat || x.c === cat) && (!q || x.w.includes(q)));
+      list.slice(0, 240).forEach(x => grid.appendChild(h("button", { class: "symtile", "data-k": x.k, onclick: () => { onPick(x.k); ov.remove(); } }, h("img", { src: symPath(x.k), alt: "", loading: "lazy" }), h("span", null, x.w))));
+      if (!list.length) grid.appendChild(h("p", { class: "note" }, "No symbol for that word. Try another word, or use a real photo."));
+      cats.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.c === cat));
+    };
+    search.addEventListener("input", draw);
+    add(cats, h("button", { "data-c": "", onclick: () => { cat = ""; draw(); } }, "All"), S_.cats.map(c => h("button", { "data-c": c, onclick: () => { cat = c; draw(); } }, c)));
+    const ov = h("div", { class: "ov", id: "symLib", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet symsheet" },
+      h("div", { class: "row", style: "justify-content:space-between;margin:0" }, h("h2", { style: "margin:0" }, "🔤 Symbol library"), h("button", { class: "btn pri", onclick: () => ov.remove() }, "✕")),
+      search, cats, grid,
+      h("p", { class: "cnote" }, "Symbols: OpenMoji and Mulberry Symbols (CC BY-SA 4.0).")));
+    document.body.appendChild(ov); draw(); setTimeout(() => search.focus(), 50);
+  }
+
+  function pageChoices(p) {
+    const out = [["mine", "My words"], ["fav", "Favorites"], ["feel", "Feelings"], ["places", "People & Places"]];
+    (p.pages2 || []).forEach(u => out.push([u.id, u.en]));
+    return out;
+  }
+  // editor for a NEW button (b = null) or an existing FRINGE button
+  function openButtonEditor(p, b) {
+    const old = $("#btnEditor"); old && old.remove();
+    const isNew = !b;
+    const core = !isNew && isCoreButton(b);
+    const custom = !isNew && (p.custom || []).some(c => c.id === b.id);
+    const st = { img: isNew ? "" : (b.img || ""), sym: isNew ? "" : (b.sym || ""), none: false };
+    const word = h("input", { type: "text", id: "edWord", value: isNew ? "" : (b.en || b.label || ""), placeholder: "Word or phrase (ex: cookie)" });
+    const sayT = h("input", { type: "text", id: "edSay", value: isNew ? "" : ((b.say && b.say[p.lang]) || b.sayText || ""), placeholder: "Spoken words (optional, ex: I want a cookie)" });
+    const catSel = h("select", { id: "edCat" }, CATS.map(c => h("option", { value: c[0] }, c[1])));
+    catSel.value = isNew ? "noun" : (b.cat || "noun");
+    const pgSel = h("select", { id: "edPage" }, pageChoices(p).map(c => h("option", { value: c[0] }, c[1])));
+    if (!isNew && b.page && pageChoices(p).some(c => c[0] === b.page)) pgSel.value = b.page;
+    const preview = h("div", { class: "edprev" });
+    const drawPreview = () => {
+      preview.innerHTML = "";
+      const fake = { id: isNew ? "_new" : b.id, en: word.value || "word", img: st.img, sym: st.sym, cat: catSel.value, e: isNew ? "" : b.e };
+      if (st.none) { fake.sym = ""; }
+      const c = h("div", { class: "cell c-" + catSel.value }, st.none ? h("span", { class: "emoji" }, "") : picEl(p, fake), h("span", { class: "lb" }, word.value || "word"));
+      preview.appendChild(c);
+    };
+    word.addEventListener("input", drawPreview); catSel.addEventListener("change", drawPreview);
+    const pic = picturePicker(p, st, drawPreview);
+    const close = () => ov.remove();
+    const saveBtn = h("button", { class: "btn ok big", id: "edSave", onclick: () => {
+      const w = word.value.trim(); if (!w) { toast("Type a word first"); return; }
+      const spokenTxt = sayT.value.trim();
+      if (isNew) {
+        const nb = { id: "u" + Date.now().toString(36), en: w, es: w, cat: catSel.value, lvl: 1, user: true };
+        if (st.img) nb.img = st.img; if (st.sym) nb.sym = st.sym;
+        if (spokenTxt) nb.sayText = spokenTxt;
+        p.custom = p.custom || []; p.custom.push(nb);
+        addToPage(p, pgSel.value, nb.id);
+      } else if (custom) {
+        const c = p.custom.find(x => x.id === b.id);
+        c.en = w; c.es = c.es || w; c.cat = catSel.value;
+        c.img = st.img || ""; c.sym = st.none ? "" : (st.sym || c.sym || ""); if (st.none) { c.img = ""; c.sym = ""; }
+        if (spokenTxt) c.sayText = spokenTxt; else delete c.sayText;
+        addToPage(p, pgSel.value, c.id);
+      } else {  // built-in fringe button: store the change as an edit
+        p.edits = p.edits || {}; const e = Object.assign({}, p.edits[b.id] || {});
+        if (!core) { e.en = w; e.es = e.es || w; }
+        e.cat = catSel.value;
+        if (st.img) { e.img = st.img; e.sym = ""; } else if (st.sym) { e.sym = st.sym; e.img = ""; } else if (st.none) { e.img = ""; e.sym = ""; }
+        if (spokenTxt) e.sayText = spokenTxt;
+        p.edits[b.id] = e;
+      }
+      save(); close(); renderBoard(); toast("Saved");
+    } }, "✓ Save");
+    const actions = h("div", { class: "row edactions" }, saveBtn, h("button", { class: "btn", onclick: close }, "Cancel"));
+    if (!isNew) {
+      if (custom) actions.appendChild(h("button", { class: "btn", id: "edLeft", onclick: () => moveCustom(p, b.id, -1) }, "◀ Move left"));
+      if (custom) actions.appendChild(h("button", { class: "btn", id: "edRight", onclick: () => moveCustom(p, b.id, 1) }, "Move right ▶"));
+      if (custom) actions.appendChild(h("button", { class: "btn warn", id: "edDelete", onclick: () => { if (confirm("Delete this button?")) { p.custom = p.custom.filter(x => x.id !== b.id); (p.pages2 || []).forEach(u => u.items = (u.items || []).filter(i => i !== b.id)); save(); close(); renderBoard(); } } }, "🗑 Delete"));
+      else {
+        const hidden = (p.hidden || []).includes(b.id);
+        actions.appendChild(h("button", { class: "btn warn", id: "edHide", onclick: () => { p.hidden = p.hidden || []; const i = p.hidden.indexOf(b.id); i >= 0 ? p.hidden.splice(i, 1) : p.hidden.push(b.id); save(); close(); renderBoard(); } }, hidden ? "👁 Show on board" : "🚫 Hide from board"));
+      }
+    }
+    const ov = h("div", { class: "ov", id: "btnEditor", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet editorsheet" },
+      h("div", { class: "row", style: "justify-content:space-between;margin:0" }, h("h2", { style: "margin:0" }, isNew ? "＋ Add a button" : "✏️ Edit button"), h("button", { class: "btn pri", onclick: close }, "✕")),
+      core ? h("p", { class: "note yellow" }, "This is a core word. Its place on the board never moves. You can change its picture and color.") : null,
+      h("div", { class: "edcols" },
+        h("div", { class: "edleft" }, preview),
+        h("div", { class: "edright" },
+          h("label", { class: "field" }, "Word or phrase", word),
+          h("label", { class: "field" }, "Spoken words (optional)", sayT),
+          h("div", { class: "row" }, h("label", { class: "field" }, "Color (Fitzgerald key)", catSel), (isNew || custom) ? h("label", { class: "field" }, "Page", pgSel) : null))),
+      h("h3", null, "Picture"), pic, actions));
+    document.body.appendChild(ov); drawPreview();
+  }
+  function addToPage(p, pageId, id) {
+    (p.pages2 || []).forEach(u => { if (u.id !== pageId) u.items = (u.items || []).filter(i => i !== id); });
+    if (pageId && pageId !== "mine" && !["fav", "feel", "places"].includes(pageId)) {
+      const u = (p.pages2 || []).find(x => x.id === pageId); if (u) { u.items = u.items || []; if (!u.items.includes(id)) u.items.push(id); }
+    }
+  }
+  function moveCustom(p, id, dir) {
+    const a = p.custom || [], i = a.findIndex(x => x.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= a.length) return;
+    [a[i], a[j]] = [a[j], a[i]]; save(); $("#btnEditor") && $("#btnEditor").remove(); renderBoard(); openButtonEditor(p, a[j]);
+  }
+  function openPageEditor(p, up) {
+    const old = $("#pageEditor"); old && old.remove();
+    const name = h("input", { type: "text", id: "pgName", value: up ? up.en : "", placeholder: "Page name (ex: Snacks)" });
+    const ico = h("input", { type: "text", id: "pgIcon", value: up ? up.e : "📁", style: "width:90px" });
+    const close = () => ov.remove();
+    const ov = h("div", { class: "ov", id: "pageEditor", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet" },
+      h("div", { class: "row", style: "justify-content:space-between;margin:0" }, h("h2", { style: "margin:0" }, up ? "Edit page" : "📁 Add a page"), h("button", { class: "btn pri", onclick: close }, "✕")),
+      h("div", { class: "row" }, h("label", { class: "field", style: "flex:1" }, "Page name", name), h("label", { class: "field" }, "Icon", ico)),
+      h("p", { class: "note" }, "Add buttons to this page from “Add a button” › Page."),
+      h("div", { class: "row" }, h("button", { class: "btn ok big", id: "pgSave", onclick: () => {
+        const n = name.value.trim(); if (!n) { toast("Type a page name"); return; }
+        p.pages2 = p.pages2 || [];
+        if (up) { up.en = n; up.es = n; up.e = ico.value.trim() || "📁"; } else p.pages2.push({ id: "pg" + Date.now().toString(36), en: n, es: n, e: ico.value.trim() || "📁", items: [] });
+        save(); close(); renderBoard();
+      } }, "✓ Save"),
+      up ? h("button", { class: "btn warn", id: "pgDelete", onclick: () => { if (confirm("Delete this page? Its buttons stay in My words.")) { p.pages2 = p.pages2.filter(x => x.id !== up.id); save(); close(); renderBoard(); } } }, "🗑 Delete page") : null)));
+    document.body.appendChild(ov);
   }
 
   // =====================================================================
@@ -968,6 +1413,11 @@
       choiceGrid(p, "comm", [["pre", T("commPre")], ["words", T("commWords")], ["phrases", T("commPhrases")], ["sentences", T("commSentences")]], v => { applyComm(p, v); autoSave(p); renderAdmin("student"); }),
       h("h3", null, T("reading")),
       choiceGrid(p, "reading", [["pictures", T("readPics")], ["some", T("readSome")], ["reads", T("readReads")]], v => { p.reading = v; autoSave(p); renderAdmin("student"); }),
+      h("h3", null, T("wordsSec")),
+      tog("bigWordTap", T("bigWordTap")),
+      h("p", { style: "color:#555" }, T("bigWordTapNote")),
+      h("p", { style: "font-weight:800;font-size:18px;margin:10px 0 6px" }, T("wordSize")),
+      h("div", { id: "wordSizeSel" }, choiceGrid(p, "wordSize", [["small", T("wordSmall")], ["medium", T("wordMedium")], ["large", T("wordLarge")], ["xl", T("wordXl")]], v => { p.wordSize = v; autoSave(p); renderAdmin("student"); })),
       h("h3", null, T("motor")),
       choiceGrid(p, "tapSize", [["large", T("tapLarge")], ["xl", T("tapXl")]], v => { p.tapSize = v; autoSave(p); renderAdmin("student"); }),
       tog("biggerTargets", T("bigger")),
@@ -1014,7 +1464,7 @@
       onclick: () => { setVoiceOn(p, p.voiceOn === false); renderAdmin("voice"); } },
       h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), p.voiceOn === false ? "Voice is OFF — messages show as big text" : "Voice is ON");
     const vsel = h("select", { id: "voiceSel" }, h("option", { value: "" }, "Automatic — most natural voice" + (ranked[0] ? " (" + ranked[0].name + ")" : "")),
-      ranked.map((v, i) => h("option", { value: v.voiceURI }, (i === 0 ? "★ " : "") + v.name + " (" + v.lang + ")")));
+      ranked.map((v, i) => h("option", { value: v.voiceURI }, (i === 0 ? "★ " : "") + v.name + " (" + v.lang + ")" + (/premium|enhanced|neural|natural|siri/i.test(v.name) ? " · natural" : /compact/i.test(v.name) ? " · robotic" : ""))));
     vsel.value = p.voiceURI || "";
     const rate = h("input", { type: "range", min: "0.5", max: "1.3", step: "0.05", value: p.rate });
     const pitch = h("input", { type: "range", min: "0.7", max: "1.6", step: "0.05", value: p.pitch });
@@ -1056,13 +1506,19 @@
       hint ? h("p", { class: "note yellow" }, "🔔 " + p.name + " is using lots of words. Ready to try Level " + hint + "? ",
         h("button", { class: "btn sm ok", onclick: () => { p.level = hint; save(); renderAdmin("board"); } }, "Yes, level up"), " ",
         h("button", { class: "btn sm", onclick: () => { p.levelHintDismissed = Date.now(); save(); renderAdmin("board"); } }, "Not yet")) : null,
+      h("h3", null, "Picture style"),
+      h("div", { class: "row stylesel", id: "styleSel" }, [["symbols", "Symbols (middle ground)"], ["emoji", "Emoji"]].map(o =>
+        h("button", { class: "styleopt" + (((p.picStyle || "symbols") === o[0]) ? " on" : ""), "data-style": o[0], onclick: () => { p.picStyle = o[0]; save(); renderAdmin("board"); } },
+          h("span", { class: "so-pics" }, ["eat", "happy", "bathroom", "apple"].map(k => o[0] === "symbols" ? h("img", { src: symPath(k), alt: "" }) : h("span", { class: "emoji" }, { eat: "🍽️", happy: "😀", bathroom: "🚽", apple: "🍎" }[k]))),
+          h("b", null, o[1])))),
+      h("p", { style: "color:#555" }, "Symbols are soft, simple drawings: friendlier than plain line symbols, cleaner than emoji. Only the pictures change; words and button places stay the same."),
       h("h3", null, "Level"), h("div", { class: "row" }, lv(1), lv(2), lv(3)),
       h("p", { style: "color:#555" }, "Buttons never move. Levels only hide or show buttons in their same spots, so he keeps his motor memory."),
       h("label", { class: "row", style: "font-size:19px;font-weight:700" }, stripC, "Sentence strip (taps build “I want grapes”, then Speak)"),
       h("h3", null, "Hide or show buttons"), h("p", { style: "color:#555" }, "Tap to hide a button for " + p.name + " (it leaves an empty space)."),
       h("div", { class: "btngrid" }, all.map(b => h("button", { class: "mini" + ((p.hidden || []).includes(b.id) ? " off" : ""),
         onclick: () => { const i = p.hidden.indexOf(b.id); i >= 0 ? p.hidden.splice(i, 1) : p.hidden.push(b.id); save(); renderAdmin("board"); } },
-        b.img ? h("img", { src: b.img, style: "width:30px;height:30px" }) : h("span", { class: "emoji" }, b.e), label(p, b)))),
+        b.img ? h("img", { src: b.img, style: "width:30px;height:30px" }) : picEl(p, b, "mini-pic"), label(p, b)))),
       h("h3", null, "Add a word (goes on the “My words” page)"),
       h("div", { class: "row" }, h("label", { class: "field", style: "flex:1" }, "Word", lbl), h("label", { class: "field" }, "Emoji", emo), h("label", { class: "field" }, "Color", cat)),
       h("div", { class: "row" }, pin, h("button", { class: "btn", onclick: () => pin.click() }, "📷 Use a real photo instead"),
@@ -1093,6 +1549,7 @@
       top.length ? h("div", null, top.map(([id, n]) => h("div", { class: "barrow" }, h("span", { style: "width:190px" }, nameOf(id)), h("div", { class: "bar", style: "width:" + Math.max(8, 420 * n / max) + "px" }), h("b", null, n)))) : h("p", null, "No taps yet."),
       h("div", { class: "row" },
         h("button", { class: "btn ok", onclick: () => exportCSV(p) }, "⬇️ " + T("exportCsv")),
+        h("button", { class: "btn", id: "exportTrials", onclick: () => exportTrialsCSV(p) }, "🎯 Export target-word trials"),
         h("button", { class: "btn", onclick: exportBackup }, "💾 " + T("backup")),
         importBtn(),
         h("button", { class: "btn warn", onclick: () => { if (confirm("Clear all usage data for " + p.name + "?")) { p.log = []; p.counts = {}; save(); renderAdmin("data"); } } }, "Clear " + p.name + "'s data")),
@@ -1166,8 +1623,95 @@
         h("li", null, T("about5")),
         h("li", null, T("about6")),
         h("li", null, T("about7"))),
+      h("h3", null, "Picture symbols and credits"),
+      h("ul", { style: "font-size:17px;line-height:1.5" },
+        h("li", null, "OpenMoji symbols (366) by the OpenMoji project, CC BY-SA 4.0. ", h("a", { href: "https://openmoji.org", target: "_blank", rel: "noopener" }, "openmoji.org")),
+        h("li", null, "Mulberry Symbols (24) by Garry Paxton and Steve Lee, CC BY-SA 4.0. ", h("a", { href: "https://mulberrysymbols.org", target: "_blank", rel: "noopener" }, "mulberrysymbols.org")),
+        h("li", null, "Symbols were resized and renamed for this app. Symbol files stay under the same CC BY-SA 4.0 license.")),
+      h("h3", null, "Why it works"),
+      h("ul", { style: "font-size:17px;line-height:1.5" },
+        h("li", null, "Aided language modeling: in Model mode the adult talks on the same board, and the modeled words show in the message bar."),
+        h("li", null, "Errorless learning and prompt fading: a target word gets a gentle glow (full, soft, or faded) that brings attention back without saying “no”."),
+        h("li", null, "Prompt hierarchy data: after each try the adult logs Independent, Verbal, Gesture, Model, or Physical. Export it as a file."),
+        h("li", null, "Motor planning: core words and YES/NO never move, so the hand learns where they are."),
+        h("li", null, "Core vocabulary first, and quick needs (break, help, bathroom) always on screen as communication temptations."),
+        h("li", null, "Language expansion: Chispi turns word strings into fuller sentences, like “want eat cookie” → “I want to eat a cookie”."),
+        h("li", null, "Natural reinforcement: every tap speaks right away, with optional soft sounds and sparkles.")),
       h("p", { class: "note" }, T("aboutPrivacy")),
       h("p", { style: "color:#666" }, "Chispali " + APP_VERSION + " · test version"));
+  }
+
+  // ---------- TEACHING TOOLS: target word, prompt level, data (ABA + aided language stimulation) ----------
+  const PROMPTS = [["I", "Independent"], ["V", "Verbal"], ["G", "Gesture / point"], ["M", "Model"], ["P", "Physical"]];
+  const promptName = k => (PROMPTS.find(x => x[0] === k) || [k, k])[1];
+  function targetOf(p) { return p.target && p.target.id ? p.target : null; }
+  function targetButtons(p) {
+    const seen = new Set(), out = [];
+    const push = b => { if (b && b.id && !seen.has(b.id) && !String(b.id).startsWith("_")) { seen.add(b.id); out.push(b); } };
+    V.needs.forEach(push);
+    (V.pages || []).forEach(pg => (pg.cells || []).forEach(push));
+    (p.custom || []).forEach(push);
+    return out.filter(b => visible(p, b) || true);
+  }
+  function openTargetPicker() {
+    const p = P(); const old = $("#targetPick"); old && old.remove();
+    let fade = (p.target && p.target.fade) || "full";
+    const grid = h("div", { class: "symgrid tgtgrid", id: "tgtGrid" });
+    const search = h("input", { type: "search", placeholder: "Search a word…", id: "tgtSearch", class: "symsearch" });
+    const draw = () => {
+      grid.innerHTML = "";
+      const q = search.value.trim().toLowerCase();
+      targetButtons(p).filter(b => !q || label(p, b).toLowerCase().includes(q)).slice(0, 120).forEach(b => {
+        grid.appendChild(h("button", { class: "symcell" + (p.target && p.target.id === b.id ? " on" : ""), "data-id": b.id, onclick: () => {
+          p.target = { id: b.id, w: label(p, b), fade, setAt: Date.now() }; p.teaching = true; save(); ov.remove(); renderBoard();
+          toast("Target: " + label(p, b) + ". It glows gently for " + p.name + ".");
+        } }, picEl(p, b), h("span", null, label(p, b))));
+      });
+    };
+    search.addEventListener("input", draw);
+    const fadeSel = h("div", { class: "row fadesel", id: "fadeSel" }, [["full", "Full glow"], ["soft", "Soft glow"], ["off", "No glow (faded)"]].map(o =>
+      h("button", { class: "btn sm" + (fade === o[0] ? " pri" : ""), "data-fade": o[0], onclick: e => { fade = o[0]; fadeSel.querySelectorAll("button").forEach(x => x.classList.remove("pri")); e.currentTarget.classList.add("pri"); } }, o[1])));
+    const ov = h("div", { class: "ov", id: "targetPick", onclick: e => { if (e.target === ov) ov.remove(); } }, h("div", { class: "sheet" },
+      h("div", { class: "row", style: "justify-content:space-between;margin:0" }, h("h2", { style: "margin:0" }, "🎯 Target word"), h("button", { class: "btn pri", onclick: () => ov.remove() }, "✕")),
+      h("p", { class: "note" }, "Pick the word " + p.name + " is learning. It gets a gentle glow (errorless hint). Fade the glow as he learns. After each try, tap how much help he needed to log data."),
+      h("div", { class: "row" }, h("b", null, "Hint level:"), fadeSel),
+      search, grid,
+      p.target ? h("button", { class: "btn warn", id: "tgtClear", onclick: () => { p.target = null; save(); ov.remove(); renderBoard(); } }, "Stop target practice") : null));
+    document.body.appendChild(ov); draw();
+  }
+  let trialN = 0;
+  function renderTeachBar(p) {
+    const old = $("#teachbar"); old && old.remove();
+    if (!p.teaching && !targetOf(p)) return;
+    const t = targetOf(p);
+    const bar = h("div", { class: "teachbar", id: "teachbar" },
+      h("button", { class: "tb-target" + (t ? "" : " empty"), id: "tbTarget", onclick: () => openTargetPicker() }, t ? [h("span", null, "🎯 "), h("b", null, t.w), h("span", { class: "tb-fade" }, " · " + ({ full: "full", soft: "soft", off: "faded" }[t.fade] || "full"))] : "🎯 Set target"),
+      h("span", { class: "tb-lbl" }, "Log prompt:"),
+      PROMPTS.map(pr => h("button", { class: "tb-p", "data-prompt": pr[0], title: pr[1], onclick: () => logTrial(p, pr[0]) }, h("b", null, pr[0]), h("span", null, pr[1]))),
+      h("button", { class: "tb-x", id: "tbClose", "aria-label": "Hide teaching bar", onclick: () => { p.teaching = false; if (p.target) p.target = null; save(); renderBoard(); } }, "✕"));
+    const needs = $(".needs"); needs.parentNode.insertBefore(bar, needs);
+  }
+  function logTrial(p, prompt) {
+    const t = targetOf(p);
+    trialN++;
+    p.log.push({ t: Date.now(), id: "_trial", w: t ? t.w : "(no target)", pg: "trial", q: "", m: "", prompt, trial: trialN });
+    if (p.log.length > 8000) p.log.splice(0, p.log.length - 8000);
+    save();
+    toast("Logged: " + (t ? t.w + " · " : "") + promptName(prompt));
+  }
+  function applyTargetGlow(p) {
+    const t = targetOf(p); if (!t) return;
+    document.querySelectorAll('.cell[data-id="' + CSS.escape(t.id) + '"]').forEach(c => { c.classList.remove("tgt-full", "tgt-soft"); if (t.fade !== "off") c.classList.add(t.fade === "soft" ? "tgt-soft" : "tgt-full"); });
+    document.querySelectorAll(".tab").forEach(tb => {
+      const pg = pagesFor(p).find(x => x.id === tb.dataset.tab);
+      tb.classList.toggle("tgt-tab", !!(pg && pg.id !== page && (pg.cells || []).some(c => c && c.id === t.id)));
+    });
+  }
+  function exportTrialsCSV(p) {
+    const rows = [["date", "time", "student", "target_word", "prompt_level", "trial"]];
+    const q = s => '"' + String(s == null ? "" : s).replace(/"/g, '""') + '"';
+    p.log.filter(x => x.id === "_trial").forEach(x => { const d = new Date(x.t); rows.push([d.toLocaleDateString(), d.toLocaleTimeString(), p.name, x.w, promptName(x.prompt), x.trial || ""]); });
+    download("Chispali_trials_" + p.name + "_" + new Date().toISOString().slice(0, 10) + ".csv", rows.map(r => r.map(q).join(",")).join("\n"), "text/csv");
   }
 
   // ---------- toast ----------
@@ -1179,7 +1723,7 @@
   // ---------- boot ----------
   document.addEventListener("gesturestart", e => e.preventDefault());
   document.addEventListener("dblclick", e => e.preventDefault(), { passive: false });
-  window.TB = { ask, typed: () => typed, state: () => S, say, renderBoard, renderAdmin, renderPicker, renderSetup, version: APP_VERSION, helperMode: () => helperMode, applyComm, adaptClass, setUiLang, openKeyboard: () => { if (page !== "type") toggleKeyboard(); }, openPlace, setPlace: id => { const p = P(); p.place = id; p.placeDay = CTX.dayKey(); save(); renderBoard(); }, pagesFor: () => pagesFor(P()), setVoiceOn: on => setVoiceOn(P(), on), _page: n => { page = n; renderGrid(P()); } };
+  window.TB = { ask, typed: () => typed, state: () => S, say, renderBoard, renderAdmin, renderPicker, renderSetup, version: APP_VERSION, helperMode: () => helperMode, applyComm, adaptClass, setUiLang, openKeyboard: () => { if (page !== "type") toggleKeyboard(); }, openEditMenu, openButtonEditor: b => openButtonEditor(P(), b), openChispi, openSymbolLibrary, openPhotoLibrary, setEditMode: v => { editMode = !!v; renderBoard(); }, openPlace, setPlace: id => { const p = P(); p.place = id; p.placeDay = CTX.dayKey(); save(); renderBoard(); }, pagesFor: () => pagesFor(P()), setVoiceOn: on => setVoiceOn(P(), on), _page: n => { page = n; renderGrid(P()); } };
   setInterval(() => { const p = P(); if (p && lastPlace && CTX.current(p) !== lastPlace && !document.querySelector(".ov") && page !== "type") renderBoard(); }, 60000);
   if (!S.profiles.length) renderWelcome();
   else { if (!P()) S.current = S.profiles[0].id; renderBoard(); if (P().greet) greet(); }
