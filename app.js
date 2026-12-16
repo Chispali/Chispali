@@ -5,8 +5,9 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.15.1";
+  const APP_VERSION = "0.16.0";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
+  const BG_THEMES = ["cream", "blue", "green", "dark"];   // v0.16 background choices (per student)
   const CH = window.TB_CHISPI_HELP;
   const CTX = window.TB_CTX, VOICE = window.TB_VOICE;
   const T = k => window.TB_I18N.t(k);
@@ -44,7 +45,7 @@
       typeOn: true, kb: "abc", typeSound: "name", speakWords: true, scan: false, typed: {}, bigram: {}, qa: {},
       age: "", grade: "", comm: "", reading: "", tapSize: "large", biggerTargets: false,
       hiContrast: false, bigSymbols: false, volume: 1, calmColors: false, reduceMotion: false,
-      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large"
+      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large", bgTheme: "cream"
     };
   }
   let S = load();
@@ -147,6 +148,12 @@
     if (p.reduceMotion) c.push("adapt-still");
     c.push("word-" + (WORD_SIZES.includes(p.wordSize) ? p.wordSize : "large"));   // v0.15 word size
     return c.join(" ");
+  }
+  // v0.16: background color per student (soft cream = the usual look, light blue, light green, dark)
+  function bgThemeOf(p) { return p && BG_THEMES.includes(p.bgTheme) ? p.bgTheme : "cream"; }
+  function applyBgTheme(p) {
+    const t = bgThemeOf(p);
+    [document.documentElement, document.body].forEach(el => { BG_THEMES.forEach(x => el.classList.remove("bg-" + x)); el.classList.add("bg-" + t); });
   }
   function autoSave(p) {
     try { syncFavorites(p); syncGreetings(p); } catch (e) {}
@@ -491,7 +498,7 @@
   // ---------- render: board ----------
   function renderBoard() {
     const p = P(); const app = $("#app"); app.innerHTML = "";
-    app.className = adaptClass(p);
+    app.className = adaptClass(p); applyBgTheme(p);
     const pages = pagesFor(p);
     if (!(page === "type") && !pages.some(pg => pg.id === page && (TAB_LEVEL[pg.id] || 1) <= p.level)) page = homePageFor(p);
 
@@ -1285,6 +1292,7 @@
   function renderPicker() {
     clearGlow();
     const app = $("#app"); app.innerHTML = "";
+    applyBgTheme(P());
     const addTile = holdable(h("button", { class: "tile add" }, h("div", { class: "ph", style: "background:#ddd;color:#555" }, "+"), h("div", { class: "nm" }, T("addStudentTile")), h("div", { style: "font-size:15px;color:#666" }, T("holdAdult"))), 2000, () => renderAdmin("students"));
     app.appendChild(h("div", { class: "screen" },
       h("h1", null, T("whoToday")),
@@ -1302,6 +1310,7 @@
   // ---------- welcome (first run) ----------
   function renderWelcome() {
     const app = $("#app"); app.innerHTML = "";
+    applyBgTheme(P());
     const hashName = decodeURIComponent((location.hash.match(/name=([^&]+)/) || [])[1] || "");
     const name = h("input", { type: "text", placeholder: T("firstNamePh"), value: hashName, autocomplete: "off", maxlength: "40" });
     const lang = h("select", null, h("option", { value: "en" }, T("langEn")), h("option", { value: "es" }, T("langEs")));
@@ -1465,6 +1474,12 @@
       h("p", { style: "color:#555" }, T("bigWordTapNote")),
       h("p", { style: "font-weight:800;font-size:18px;margin:10px 0 6px" }, T("wordSize")),
       h("div", { id: "wordSizeSel" }, choiceGrid(p, "wordSize", [["small", T("wordSmall")], ["medium", T("wordMedium")], ["large", T("wordLarge")], ["xl", T("wordXl")]], v => { p.wordSize = v; autoSave(p); renderAdmin("student"); })),
+      h("h3", null, T("bgSec")),
+      h("p", { style: "color:#555" }, T("bgNote")),
+      h("div", { class: "bgsel", id: "bgSel" }, [["cream", T("bgCream")], ["blue", T("bgBlue")], ["green", T("bgGreen")], ["dark", T("bgDark")]].map(([v, lab]) =>
+        h("button", { class: "bgopt" + (bgThemeOf(p) === v ? " on" : ""), type: "button", "data-bg": v, "aria-pressed": bgThemeOf(p) === v ? "true" : "false",
+          onclick: () => { p.bgTheme = v; autoSave(p); applyBgTheme(p); renderAdmin("student"); } },
+          h("span", { class: "bgsw bgsw-" + v }, h("i", { class: "sw-card" }), h("i", { class: "sw-band" })), h("b", null, lab), bgThemeOf(p) === v ? h("span", { class: "bgcheck" }, "✓") : null))),
       h("h3", null, T("motor")),
       choiceGrid(p, "tapSize", [["large", T("tapLarge")], ["xl", T("tapXl")]], v => { p.tapSize = v; autoSave(p); renderAdmin("student"); }),
       tog("biggerTargets", T("bigger")),

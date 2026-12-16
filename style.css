@@ -749,3 +749,29 @@ html,body{background:var(--bg)}
 @media (min-width:1101px) and (max-width:1300px){ .top{gap:6px} .top .tbtn{padding:0 11px} .top .who .nm{max-width:110px} }
 @media (min-width:601px) and (max-width:900px) and (orientation:portrait){ .top .tbtn.place .t{max-width:84px} }
 @media (min-width:601px) and (max-width:800px) and (orientation:portrait){ .top .tbtn.helper .t,.top .tbtn.addbtn .t,.top .tbtn.listen .t{display:none} .top .tbtn.place .t{max-width:70px} }
+
+/* ======================================================================
+   v0.16 — background color per student: soft cream (usual), light blue, light green, dark mode.
+   Buttons keep their white cards and color bands; only the page background (and, in dark mode,
+   the page tabs and "My top words" label that sit on it) change.
+   ====================================================================== */
+html.bg-cream, body.bg-cream{--bg:#f4f1ea}
+html.bg-blue, body.bg-blue{--bg:#e3eef7}
+html.bg-green, body.bg-green{--bg:#e4f1e6}
+html.bg-dark, body.bg-dark{--bg:#16232d;--ink:#e8eef2}
+.sheet{color:#111}
+body.bg-dark .tab{background:#2a3b48;color:#e8eef2}
+body.bg-dark .tab.on{background:#f4f7f9;color:#16232d;border-color:#f4f7f9}
+body.bg-dark .often .tag{color:#cfd9e0}
+body.bg-dark .screen, body.bg-dark .screen h1{color:#e8eef2}
+body.bg-dark .tile{color:#1c2329} /* student picker cards stay white, so their names stay dark */
+/* settings: background choices with a small preview swatch */
+.bgsel{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bgopt{position:relative;display:flex;align-items:center;gap:12px;min-height:68px;border:2px solid #c5d0d6;border-radius:16px;background:#fff;padding:8px 14px;text-align:left;font-size:17px}
+.bgopt.on{border-color:#0f2a3a;box-shadow:0 0 0 2px #0f2a3a}
+.bgsw{position:relative;flex:0 0 auto;width:64px;height:46px;border-radius:10px;border:1.5px solid #b9c4cc;overflow:hidden;display:block}
+.bgsw .sw-card{position:absolute;left:10px;right:10px;top:12px;bottom:8px;background:#fff;border:1px solid #cfd6dc;border-radius:5px}
+.bgsw .sw-band{position:absolute;left:10px;right:10px;top:12px;height:5px;background:#f0a04b;border-radius:5px 5px 0 0}
+.bgsw-cream{background:#f4f1ea}.bgsw-blue{background:#e3eef7}.bgsw-green{background:#e4f1e6}.bgsw-dark{background:#16232d;border-color:#16232d}
+.bgcheck{margin-left:auto;font-weight:900;font-size:22px;color:#0f2a3a}
+@media (max-width:600px){ .bgsel{grid-template-columns:1fr 1fr} .bgopt{padding:8px 10px;gap:8px;font-size:15px} .bgsw{width:48px;height:40px} }
