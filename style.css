@@ -792,3 +792,8 @@ input::placeholder, textarea::placeholder{color:#6b7680;opacity:1;-webkit-text-f
 body.bg-dark .extbar .ext-note{color:#cfd9e0}
 #app.extkeys-hidden .chispirow{display:flex}
 .tdisp.extfocus{box-shadow:0 0 0 4px #19c3d6}
+
+/* v0.17.3: quiet-typing switch in Adult > Typing */
+.quietbox{border:3px solid #4c9be8;border-radius:14px;padding:12px 14px;margin:0 0 12px;background:#eef6fd}
+.quietbox.on{border-color:#2f7d4f;background:#e8f6ec}
+body.bg-dark .quietbox{background:#1d2b3a;color:#f2f2f2}

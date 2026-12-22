@@ -5,7 +5,7 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.17.2";
+  const APP_VERSION = "0.17.3";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
   const BG_THEMES = ["cream", "blue", "green", "dark"];   // v0.16 background choices (per student)
   const CH = window.TB_CHISPI_HELP;
@@ -45,7 +45,7 @@
       typeOn: true, kb: "abc", typeSound: "name", speakWords: true, scan: false, typed: {}, bigram: {}, qa: {},
       age: "", grade: "", comm: "", reading: "", tapSize: "large", biggerTargets: false,
       hiContrast: false, bigSymbols: false, volume: 1, calmColors: false, reduceMotion: false,
-      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large", bgTheme: "cream", extKb: false, extHideKeys: false
+      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large", bgTheme: "cream", extKb: false, extHideKeys: false, quietTyping: false, spellFix: true
     };
   }
   let S = load();
@@ -236,7 +236,17 @@
   // and go silent), any voice problem falls back to the device default voice, and a watchdog retries once, then shows a
   // "Tap to turn on voice" button if the device still stays silent.
   let curUtter = null, voiceStarted = false, voiceFails = 0;
+  // v0.17.3: speech-only pronunciations for English voices (the screen never changes).
+  // "Chispali" is said chees-PAH-lee ("chees pah lee"), not "chis-PAY-lee" or "kispali". Spanish voices already say it right.
+  const SAY_AS_EN = [[/\bchispali\b/gi, "chees pah lee"]];
+  function sayAs(text, p) {
+    let t = String(text == null ? "" : text);
+    if (p && p.lang === "es") return t;
+    SAY_AS_EN.forEach(([re, to]) => { t = t.replace(re, to); });
+    return t;
+  }
   function mkUtter(text, p, useVoice) {
+    text = sayAs(text, p);
     const u = new SpeechSynthesisUtterance(text);
     let v = null; if (useVoice) { try { v = pickVoice(p); } catch (e) { v = null; } }
     if (v) { try { u.voice = v; } catch (e) {} u.lang = v.lang || (p.lang === "es" ? "es-MX" : "en-US"); } else u.lang = p.lang === "es" ? "es-MX" : "en-US";
@@ -665,7 +675,48 @@
       if (!out.length) START.forEach(add);
     }
     const ai = aiPreds.map(w => lex.get(w) || { w, e: "💡", cat: "social", id: "ai_" + w, n: 0 }).filter(e => !cur || e.w.startsWith(cur));
-    return [...new Set([...ai, ...out])].slice(0, 5);
+    let res = [...new Set([...ai, ...out])];
+    // v0.17.3: spelling help (English only). If the typed word is a close misspelling, offer the right word,
+    // e.g. "medec" / "medecine" -> medicine, "pomagranate" -> pomegranate.
+    if (cur && cur.length >= 3 && p.lang !== "es" && window.TB_SPELL) {
+      try {
+        spellKnown(p);
+        const fz = TB_SPELL.suggest(cur, 3).map(w => lex.get(w) || { w, e: "✏️", cat: "social", id: "x_" + w, n: 0 }).filter(e => !res.includes(e) && !res.some(x => x.w === e.w));
+        if (fz.length) {
+          const exact = res.some(e => e.w === cur);
+          // exact prefix matches first, then the spelling help, then the rest
+          res = exact ? [...res, ...fz] : [...fz, ...res];
+        }
+      } catch (e) {}
+    }
+    return res.slice(0, 5);
+  }
+  // v0.17.3: spelling help (English). Speech only: the message bar keeps what was typed.
+  let spellKnownFor = null;
+  function spellKnown(p) {
+    if (!window.TB_SPELL || spellKnownFor === S) return;
+    try {
+      const ws = [];
+      (S.profiles || []).forEach(q => {
+        ws.push(q.name || "");
+        (q.custom || []).forEach(c => { ws.push(c.en || "", c.es || ""); });
+        Object.values(q.edits || {}).forEach(c => { if (c) ws.push(c.en || "", c.es || ""); });
+      });
+      const walk = o => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === "object") { if (typeof o.es === "string") ws.push(o.es); Object.values(o).forEach(v => { if (v && typeof v === "object") walk(v); }); } };
+      walk(V); walk(window.TB_SYMBOLS && TB_SYMBOLS.list);
+      TB_SPELL.addKnown(ws);
+      spellKnownFor = S;
+    } catch (e) {}
+  }
+  function fixWord(p, w) {
+    if (!p || p.lang === "es" || p.spellFix === false || !window.TB_SPELL) return w;
+    spellKnown(p);
+    try { return TB_SPELL.correct(String(w).toLowerCase()) || w; } catch (e) { return w; }
+  }
+  function fixTypedText(p, text) {
+    if (!p || p.lang === "es" || p.spellFix === false || !window.TB_SPELL || !text) return text;
+    spellKnown(p);
+    try { return TB_SPELL.fixText(text); } catch (e) { return text; }
   }
   function learnWord(p, w) {
     w = (w || "").toLowerCase().replace(/[^a-záéíóúñü' ]/g, ""); if (w.length < 2) return;
@@ -803,7 +854,9 @@
     if (p.lang === "es") return LETTER_SAY_ES[c] || c;
     return LETTER_SAY[c] || c;
   }
+  const quietTyping = p => !!(p && p.quietTyping);   // v0.17.3: no letter or word speech while typing; Speak / Enter still speak
   function speakLetter(p, ch) {
+    if (quietTyping(p)) return;
     const cap = ch !== ch.toLowerCase();
     if (p.typeSound === "name") say((cap ? (p.lang === "es" ? "mayúscula " : "capital ") : "") + letterName(p, ch), p, { key: true });
     else if (p.typeSound === "sound") say(PHON[ch.toLowerCase()] || ch, p, { key: true });
@@ -821,7 +874,7 @@
   function typeSpace(p) {
     if (!typed || typed.endsWith(" ")) return;
     const w = typed.split(" ").pop();
-    if (p.speakWords) say(prettyWord(w), p, { key: true });
+    if (p.speakWords && !quietTyping(p)) say(prettyWord(fixWord(p, w)), p, { key: true });
     pushRecent(p, w);
     if (!modelMode) { learnWord(p, w); trackType(p, "_word", w); save(); }
     typed += " "; aiPreds = []; msgSyncTyped(); drawType(p);
@@ -829,7 +882,8 @@
   function pickPred(p, e) {
     const base = (!typed || typed.endsWith(" ")) ? typed : typed.slice(0, typed.lastIndexOf(" ") + 1);
     typed = base + e.w + " "; aiPreds = []; msgSyncTyped();
-    say(e.w, p, { key: true }); pushRecent(p, e.w);
+    if (!quietTyping(p)) say(e.w, p, { key: true });
+    pushRecent(p, e.w);
     if (!modelMode) {
       if (e.id && !/^(t_|x_|ai_)/.test(e.id)) p.counts[e.id] = (p.counts[e.id] || 0) + 1; else learnWord(p, e.w);
       trackType(p, e.id || "_pred", e.w, { pg: "type-pred" }); save();
@@ -857,7 +911,7 @@
   function messageWords(p) {   // plain lower-case words in the message (for suggestions / grammar)
     return messageItems(p).map(it => it.b ? spoken(p, it.b) : it.w).join(" ").toLowerCase().trim();
   }
-  function msgText(p) { return prettyWord(messageItems(p).map(it => it.b ? spoken(p, it.b) : it.w).join(" ").replace(/\s+/g, " ").trim()); }
+  function msgText(p) { return prettyWord(messageItems(p).map(it => it.b ? spoken(p, it.b) : fixTypedText(p, it.w)).join(" ").replace(/\s+/g, " ").trim()); }
   function typeSpeak(p) {
     const text = msgText(p); if (!text) return;
     say(text, p);
@@ -1724,13 +1778,25 @@
   function admTyping(el, p) {
     const chk = (k, txt, extra) => { const c = h("input", { type: "checkbox", style: "width:28px;height:28px" }); c.checked = !!p[k]; c.onchange = () => { p[k] = c.checked; save(); if (extra) extra(); }; return h("label", { class: "row", style: "font-size:19px;font-weight:700" }, c, txt); };
     const sel = (k, opts) => { const x = h("select", null, opts.map(o => h("option", { value: o[0] }, o[1]))); x.value = p[k]; x.onchange = () => { p[k] = x.value; save(); }; return x; };
+    // v0.17.3: one clear switch for quiet typing. It sits above the older letter / word choices.
+    const quiet = h("input", { type: "checkbox", id: "quietTyping", style: "width:32px;height:32px;flex:none" });
+    quiet.checked = !!p.quietTyping;
+    quiet.onchange = () => { p.quietTyping = quiet.checked; save(); renderAdmin("typing"); };
+    const quietBox = h("div", { class: "quietbox" + (p.quietTyping ? " on" : ""), id: "quietBox" },
+      h("label", { class: "row", style: "font-size:21px;font-weight:800;align-items:center;gap:10px" }, quiet, "🤫 " + T("quietTyping")),
+      h("p", { class: "note", style: "margin:4px 0 0" }, T("quietTypingNote")),
+      p.quietTyping ? h("p", { class: "note", style: "margin:4px 0 0;font-weight:700" }, "✅ " + T("quietTypingOn")) : null);
+    const spell = chk("spellFix", "✏️ " + T("spellFix"));
     add(el,
+      quietBox,
       h("p", { class: "note" }, "A “Type” tab with a big keyboard. Letters, words and sentences speak. Picture word prediction: type “gr” and GRAPES 🍇 appears. It learns the words " + p.name + " types and what he types after each word."),
       chk("typeOn", "Show the Type tab for " + p.name, () => { if (!p.typeOn && page === "type") page = "fav"; }),
       h("div", { class: "row" },
         h("label", { class: "field" }, "Keyboard layout", sel("kb", [["abc", "ABC order (default, easiest to find letters)"], ["qwerty", "QWERTY (like a computer)"]])),
         h("label", { class: "field" }, "When he taps a letter", sel("typeSound", [["name", "Say the letter name"], ["sound", "Say the letter sound (approximate)"], ["off", "Silent"]]))),
       chk("speakWords", "Speak each word when he taps space"),
+      spell,
+      h("p", { class: "note", style: "color:#555" }, T("spellFixNote")),
       h("h3", null, "⌨️ " + T("extKbSec")),
       chk("extKb", T("extKbOn"), () => { extShowKeys = false; renderAdmin("typing"); }),
       h("p", { class: "note", style: "color:#555" }, T("extKbNote")),
