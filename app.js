@@ -5,7 +5,7 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.17.1";
+  const APP_VERSION = "0.17.2";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
   const BG_THEMES = ["cream", "blue", "green", "dark"];   // v0.16 background choices (per student)
   const CH = window.TB_CHISPI_HELP;
@@ -556,6 +556,8 @@
     const grid = h("div", { class: "grid", id: "grid" });
     app.appendChild(h("div", { class: "main" }, yn, h("div", { class: "right" }, tabs, asked, often, grid)));
     lastPlace = CTX.current(p); renderGrid(p); renderStrip(p); renderOften(p); renderChispiRow(p); renderTeachBar(p); applyTargetGlow(p); queueFit();
+    if (extOn(p)) setTimeout(extKbFocus, 0);
+    else if (extCatch && document.activeElement === extCatch) extCatch.blur();
   }
   function renderGrid(p) {
     const pages = pagesFor(p), pg = pages.find(x => x.id === page) || pages[0];
@@ -564,10 +566,12 @@
     $("#app").classList.toggle("kbopen", page === "type");
     $("#app").classList.toggle("editmode", editMode);
     if (page === "type") { g.className = "grid typepane"; renderType(p, g); renderOften(p); markHints(p); queueFit(); return; }
+    $("#app").classList.toggle("extkeys-hidden", false);
     g.className = "grid" + (pg.cols ? " core" : "");
     pg.cells.forEach(c => g.appendChild(cell(p, c ? applyEdit(p, Object.assign({ page: pg.id }, c)) : null)));
     applyTargetGlow(p);
     renderOften(p); markHints(p); queueFit();
+    if (extOn(p)) setTimeout(extKbFocus, 0);
   }
   function renderStrip(p) { drawType(p); }
   function speakMsg(p) { if (typed.trim()) typeSpeak(p); else speakSentence(p); }
@@ -677,16 +681,19 @@
   let extShowKeys = false;   // quick "show keys" override while the on-screen keys are hidden
   let extCatch = null;
   const extOn = p => !!(p && p.extKb);
+  function extBoardReady() {
+    return !!$("#tdisp") && !document.querySelector(".ov");
+  }
   function extKbFocus() {
     const p = P();
-    if (!extOn(p) || page !== "type" || document.querySelector(".ov")) return;
+    if (!extOn(p) || !extBoardReady()) return;
     if (!extCatch) {
       extCatch = h("input", { type: "text", class: "extkb-catch", id: "extKbCatch", inputmode: "none", autocomplete: "off", autocorrect: "off",
         autocapitalize: "off", spellcheck: "false", "aria-hidden": "true", tabindex: "-1" });
       // iPad fallback: some keys arrive only as input events
       extCatch.addEventListener("input", () => {
         const v = extCatch.value; extCatch.value = "";
-        if (!v || !extOn(P()) || page !== "type") return;
+        if (!v || !extOn(P()) || extKeyBlocked()) return;
         for (const ch of v) extTypeChar(P(), ch);
       });
       document.body.appendChild(extCatch);
@@ -701,14 +708,14 @@
     drawType(p);
   }
   function extKeyBlocked() {
+    if (!extBoardReady()) return true;   // not on board (e.g. welcome/picker/setup) or adult settings/dialog is open
     const a = document.activeElement;
     if (a && a !== extCatch && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return true;
-    if (document.querySelector(".ov")) return true;   // adult settings or any dialog is open
     return false;
   }
   document.addEventListener("keydown", e => {
     const p = P();
-    if (!extOn(p) || page !== "type" || extKeyBlocked()) return;
+    if (!extOn(p) || extKeyBlocked()) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     const k = e.key;
     if (k === "Enter") { e.preventDefault(); if (extCatch) extCatch.value = ""; speakMsg(p); return; }
@@ -766,7 +773,7 @@
       else { const e = lex.get(it.w.toLowerCase()); d.appendChild(e ? h("span", { class: "tw" }, e.img ? h("img", { src: e.img, style: "height:36px" }) : (e.id && !/^(t_|x_|ai_)/.test(e.id) ? picEl(p, e) : wordPic(p, it.w, e.e)), prettyWord(it.w)) : h("span", { class: "tw plain" }, prettyWord(it.w))); }
     });
     d.appendChild(h("span", { class: "caret" }));
-    if (!typed && !sentence.length) d.appendChild(h("span", { class: "ph2" }, p.lang === "es" ? "Toca ABC o una palabra…" : "Tap ABC or a word…"));
+    if (!typed && !sentence.length) d.appendChild(h("span", { class: "ph2" }, extOn(p) ? (p.lang === "es" ? "Escribe o toca una palabra…" : "Type or tap a word…") : (p.lang === "es" ? "Toca ABC o una palabra…" : "Tap ABC or a word…")));
     d.scrollLeft = d.scrollWidth;
     queueFit();
     const pr = $("#tpred"); if (!pr) return;
@@ -876,7 +883,7 @@
     const byId = new Map(allButtons(p).map(b => [b.id, b]));
     Object.entries(p.counts || {}).forEach(([id, n]) => { const b = byId.get(id); if (b) { const w = label(p, b).toLowerCase(); counts[w] = (counts[w] || 0) + n; } });
     Object.entries(p.typed || {}).forEach(([w, n]) => counts[w] = (counts[w] || 0) + n);
-    return { text: chispiText(p), place: CTX.current(p), counts, bigram: p.bigram || {}, partial: page === "type" && !!typed && !typed.endsWith(" ") };
+    return { text: chispiText(p), place: CTX.current(p), counts, bigram: p.bigram || {}, partial: !!typed && !typed.endsWith(" ") };
   }
   function addToMessage(p, text) {
     text = String(text || "").trim(); if (!text) return;
