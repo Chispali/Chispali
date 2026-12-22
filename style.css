@@ -775,3 +775,20 @@ body.bg-dark .tile{color:#1c2329} /* student picker cards stay white, so their n
 .bgsw-cream{background:#f4f1ea}.bgsw-blue{background:#e3eef7}.bgsw-green{background:#e4f1e6}.bgsw-dark{background:#16232d;border-color:#16232d}
 .bgcheck{margin-left:auto;font-weight:900;font-size:22px;color:#0f2a3a}
 @media (max-width:600px){ .bgsel{grid-template-columns:1fr 1fr} .bgopt{padding:8px 10px;gap:8px;font-size:15px} .bgsw{width:48px;height:40px} }
+
+/* ======================================================================
+   v0.17.0 — dark mode: the white typing / message bar and every text box keep dark letters.
+   (Dark mode makes the page text light; the white bar had no color of its own, so typed letters were light on white.)
+   ====================================================================== */
+.tdisp{color:#111}
+input:not([type=range]):not([type=checkbox]):not([type=radio]), select, textarea{color:#111;-webkit-text-fill-color:#111;caret-color:#0f2a3a}
+input::placeholder, textarea::placeholder{color:#6b7680;opacity:1;-webkit-text-fill-color:#6b7680}
+
+/* v0.17.0 — external keyboard: hidden catcher input (iPad hardware keyboards send keys to the focused field) */
+.extkb-catch{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;pointer-events:none;z-index:-1}
+.extbar{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.extbar .btn{height:48px;font-size:17px}
+.extbar .ext-note{font-weight:700;font-size:16px;color:#3a4650;flex:1 1 auto}
+body.bg-dark .extbar .ext-note{color:#cfd9e0}
+#app.extkeys-hidden .chispirow{display:flex}
+.tdisp.extfocus{box-shadow:0 0 0 4px #19c3d6}

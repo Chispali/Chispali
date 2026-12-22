@@ -5,7 +5,7 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.16.0";
+  const APP_VERSION = "0.17.0";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
   const BG_THEMES = ["cream", "blue", "green", "dark"];   // v0.16 background choices (per student)
   const CH = window.TB_CHISPI_HELP;
@@ -45,7 +45,7 @@
       typeOn: true, kb: "abc", typeSound: "name", speakWords: true, scan: false, typed: {}, bigram: {}, qa: {},
       age: "", grade: "", comm: "", reading: "", tapSize: "large", biggerTargets: false,
       hiContrast: false, bigSymbols: false, volume: 1, calmColors: false, reduceMotion: false,
-      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large", bgTheme: "cream"
+      favoritesText: "", knownWords: "", goals: [], bilingual: false, setupDone: false, stripMax: 0, picStyle: "symbols", photos: [], pages2: [], pageOrder2: [], bigWordTap: true, wordSize: "large", bgTheme: "cream", extKb: false, extHideKeys: false
     };
   }
   let S = load();
@@ -532,7 +532,7 @@
       h("button", { class: "btn pri", id: "ebDone", onclick: () => { editMode = false; renderBoard(); } }, "✓ Done")));
 
     // message bar: always visible. Typed text and tapped words land here, large, and are spoken (or shown big when voice is off).
-    app.appendChild(h("div", { class: "msgbar", id: "msgbar" }, h("div", { class: "tdisp", id: "tdisp" }),
+    app.appendChild(h("div", { class: "msgbar", id: "msgbar" }, h("div", { class: "tdisp", id: "tdisp", onclick: () => extKbFocus() }),
       h("button", { class: "tbtn speak tt", id: "tSpeak", onclick: () => speakMsg(p), "aria-label": "Speak" }, h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), h("span", { class: "t" }, es ? "Decir" : (p.voiceOn === false ? "Show" : "Speak"))),
       h("button", { class: "tbtn tt dark", id: "tBack", onclick: () => { if (typed) typed = typed.slice(0, -1); else sentence.pop(); drawType(p); }, "aria-label": "Backspace" }, "⌫"),
       h("button", { class: "tbtn tt dark", id: "tClear", onclick: () => { typed = ""; sentence = []; msgOrder = []; drawType(p); }, "aria-label": "Clear" }, "✕")));
@@ -672,6 +672,58 @@
     p.log.push(Object.assign({ t: Date.now(), id, w, pg: "type", q: "", m: "" }, extra || {}));
     if (p.log.length > 8000) p.log.splice(0, p.log.length - 8000);
   }
+  // ---- v0.17.0: external keyboard (computer keyboard, iPad Bluetooth / Smart Keyboard) ----
+  let extShowKeys = false;   // quick "show keys" override while the on-screen keys are hidden
+  let extCatch = null;
+  const extOn = p => !!(p && p.extKb);
+  function extKbFocus() {
+    const p = P();
+    if (!extOn(p) || page !== "type" || document.querySelector(".ov")) return;
+    if (!extCatch) {
+      extCatch = h("input", { type: "text", class: "extkb-catch", id: "extKbCatch", inputmode: "none", autocomplete: "off", autocorrect: "off",
+        autocapitalize: "off", spellcheck: "false", "aria-hidden": "true", tabindex: "-1" });
+      // iPad fallback: some keys arrive only as input events
+      extCatch.addEventListener("input", () => {
+        const v = extCatch.value; extCatch.value = "";
+        if (!v || !extOn(P()) || page !== "type") return;
+        for (const ch of v) extTypeChar(P(), ch);
+      });
+      document.body.appendChild(extCatch);
+    }
+    try { extCatch.focus({ preventScroll: true }); } catch (e) { extCatch.focus(); }
+    const d = $("#tdisp"); if (d) d.classList.add("extfocus");
+  }
+  function extTypeChar(p, ch) {
+    if (ch === " ") { typeSpace(p); return; }
+    typed += ch; aiPreds = []; msgSyncTyped();
+    if (/^[a-zñ]$/i.test(ch)) speakLetter(p, ch);
+    drawType(p);
+  }
+  function extKeyBlocked() {
+    const a = document.activeElement;
+    if (a && a !== extCatch && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return true;
+    if (document.querySelector(".ov")) return true;   // adult settings or any dialog is open
+    return false;
+  }
+  document.addEventListener("keydown", e => {
+    const p = P();
+    if (!extOn(p) || page !== "type" || extKeyBlocked()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const k = e.key;
+    if (k === "Enter") { e.preventDefault(); if (extCatch) extCatch.value = ""; speakMsg(p); return; }
+    if (k === "Backspace") {
+      e.preventDefault();
+      if (typed) typed = typed.slice(0, -1); else sentence.pop();
+      if (!typed) msgSyncTyped();
+      drawType(p); return;
+    }
+    if (k === " " || k === "Spacebar") { e.preventDefault(); typeSpace(p); return; }
+    if (k && k.length === 1) {
+      e.preventDefault();   // also stops the catcher's input event, so the letter is not typed twice
+      extTypeChar(p, k);
+    }
+  });
+
   function renderType(p, g) {
     const es = p.lang === "es";
     const kb = h("div", { class: "tkb " + p.kb, id: "tkb" });
@@ -692,8 +744,18 @@
       key("bs", "bks", [h("span", { class: "bks-i" }, "⌫"), h("span", { class: "bks-l" }, es ? "borrar" : "delete")], () => { if (typed) { typed = typed.slice(0, -1); } else sentence.pop(); drawType(p); }),
       h("button", { class: "key kclear", id: "kClear", onclick: () => { typed = ""; sentence = []; msgOrder = []; drawType(p); }, "aria-label": "Clear" }, [h("span", { class: "emoji" }, "✕"), h("span", { class: "bks-l" }, es ? "limpiar" : "clear")]),
       h("button", { class: "key kspeak", id: "kSpeak", onclick: () => speakMsg(p), "aria-label": "Speak" }, [h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), es ? "Decir" : (p.voiceOn === false ? "Show" : "Speak")]));
-    add(g, h("div", { class: "tpred", id: "tpred" }), kb, bottom);
+    const hideKeys = extOn(p) && p.extHideKeys && !extShowKeys;
+    $("#app").classList.toggle("extkeys-hidden", hideKeys);
+    if (extOn(p)) {
+      g.appendChild(h("div", { class: "extbar", id: "extbar" },
+        h("span", { class: "ext-note" }, "⌨️ " + T("extKbHint")),
+        p.extHideKeys ? h("button", { class: "btn sm", id: "extKeysToggle", onclick: () => { extShowKeys = !extShowKeys; renderGrid(p); setTimeout(extKbFocus, 0); } },
+          hideKeys ? T("extShowKeys") : T("extHideKeys")) : null));
+    }
+    if (hideKeys) add(g, h("div", { class: "tpred", id: "tpred" }));
+    else add(g, h("div", { class: "tpred", id: "tpred" }), kb, bottom);
     drawType(p);
+    if (extOn(p)) setTimeout(extKbFocus, 0);
   }
   function drawType(p) {
     const d = $("#tdisp"); if (!d) return;
@@ -722,12 +784,27 @@
   // Letter names spelled the way voices say them (a bare capital "A" is read as "capital A" by many voices)
   const LETTER_SAY = { a: "ay", b: "bee", c: "see", d: "dee", e: "ee", f: "eff", g: "jee", h: "aitch", i: "eye", j: "jay", k: "kay", l: "ell",
     m: "em", n: "en", o: "oh", p: "pee", q: "cue", r: "ar", s: "ess", t: "tee", u: "you", v: "vee", w: "double you", x: "ex", y: "why", z: "zee" };
+  // v0.17.0: Spanish voices read the English spelling "ay" as "ai" (sounds like the letter I), so Spanish uses Spanish letter names.
+  const LETTER_SAY_ES = { a: "a", b: "be", c: "ce", d: "de", e: "e", f: "efe", g: "ge", h: "hache", i: "i", j: "jota", k: "ka", l: "ele",
+    m: "eme", n: "ene", o: "o", p: "pe", q: "cu", r: "erre", s: "ese", t: "te", u: "u", v: "uve", w: "doble uve", x: "equis", y: "ye", z: "zeta", "ñ": "eñe" };
+  // English letter A: a lone "ay" is read as "eye" (like the letter I) by some voices (e.g. iPad). "ayy" keeps the long "A" sound.
+  const LETTER_SAY_EN_FIX = { a: "ayy" };
+  function letterName(p, ch) {
+    const c = ch.toLowerCase();
+    if (p.lang === "es") return LETTER_SAY_ES[c] || c;
+    return LETTER_SAY_EN_FIX[c] || LETTER_SAY[c] || c;
+  }
+  function speakLetter(p, ch) {
+    const cap = ch !== ch.toLowerCase();
+    if (p.typeSound === "name") say((cap ? (p.lang === "es" ? "mayúscula " : "capital ") : "") + letterName(p, ch), p, { key: true });
+    else if (p.typeSound === "sound") say(PHON[ch.toLowerCase()] || ch, p, { key: true });
+  }
   let shiftOn = false;
   function typeKey(p, ch) {
     let shifted = false;
     if (shiftOn && /^[a-z]$/.test(ch)) { ch = ch.toUpperCase(); shiftOn = false; shifted = true; }
     typed += ch; aiPreds = []; msgSyncTyped();
-    if (p.typeSound === "name") say((ch !== ch.toLowerCase() ? "capital " : "") + (LETTER_SAY[ch.toLowerCase()] || ch), p, { key: true }); else if (p.typeSound === "sound") say(PHON[ch] || ch, p, { key: true });
+    speakLetter(p, ch);
     el_press(ch.toLowerCase());
     if (shifted) renderGrid(p); else drawType(p);
   }
@@ -1645,6 +1722,10 @@
         h("label", { class: "field" }, "Keyboard layout", sel("kb", [["abc", "ABC order (default, easiest to find letters)"], ["qwerty", "QWERTY (like a computer)"]])),
         h("label", { class: "field" }, "When he taps a letter", sel("typeSound", [["name", "Say the letter name"], ["sound", "Say the letter sound (approximate)"], ["off", "Silent"]]))),
       chk("speakWords", "Speak each word when he taps space"),
+      h("h3", null, "⌨️ " + T("extKbSec")),
+      chk("extKb", T("extKbOn"), () => { extShowKeys = false; renderAdmin("typing"); }),
+      h("p", { class: "note", style: "color:#555" }, T("extKbNote")),
+      p.extKb ? chk("extHideKeys", T("extKbHideOpt"), () => { extShowKeys = false; }) : null,
       chk("scan", "Show the Partner scanning button (👆) on the board"),
       h("p", { style: "color:#555" }, "Vowels are yellow so they are easy to spot. Taps in Model mode are never counted as his. Learned typed words: " + (Object.keys(p.typed).length ? Object.keys(p.typed).slice(0, 30).join(", ") : "none yet")),
       Object.keys(p.typed).length ? h("button", { class: "btn warn sm", onclick: () => { p.typed = {}; p.bigram = {}; save(); renderAdmin("typing"); } }, "Forget learned typed words") : null);
