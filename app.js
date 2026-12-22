@@ -5,7 +5,7 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.17.0";
+  const APP_VERSION = "0.17.1";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
   const BG_THEMES = ["cream", "blue", "green", "dark"];   // v0.16 background choices (per student)
   const CH = window.TB_CHISPI_HELP;
@@ -220,8 +220,9 @@
   if (window.speechSynthesis) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
   function pickVoice(p) {
     if (!voices.length) loadVoices();
-    if (p.voiceURI) { const v = voices.find(v => v.voiceURI === p.voiceURI); if (v) return v; }
-    return VOICE.best(voices, p.lang === "es" ? "es" : "en");   // most natural voice the device has
+    const lang = p.lang === "es" ? "es" : "en";
+    if (p.voiceURI) { const v = voices.find(v => v.voiceURI === p.voiceURI && VOICE.isLang(v, lang)); if (v) return v; }
+    return VOICE.best(voices, lang);   // most natural voice the device has
   }
   let lastSpoken = "";
   function showBig(text) {
@@ -781,18 +782,19 @@
     }
   }
   function drawTypeNoAI(p) { const save = S.ai.hints; S.ai.hints = false; drawType(p); S.ai.hints = save; }
-  // Letter names spelled the way voices say them (a bare capital "A" is read as "capital A" by many voices)
-  const LETTER_SAY = { a: "ay", b: "bee", c: "see", d: "dee", e: "ee", f: "eff", g: "jee", h: "aitch", i: "eye", j: "jay", k: "kay", l: "ell",
-    m: "em", n: "en", o: "oh", p: "pee", q: "cue", r: "ar", s: "ess", t: "tee", u: "you", v: "vee", w: "double you", x: "ex", y: "why", z: "zee" };
-  // v0.17.0: Spanish voices read the English spelling "ay" as "ai" (sounds like the letter I), so Spanish uses Spanish letter names.
+  // v0.17.1: Audited all 26 English letter names for iOS/Safari & standard en-US TTS:
+  // - "A." avoids bare "a" ("uh") and "ay"/"ayy" ("eye"/OOV) -> clean /eɪ/
+  // - "gee" fixes "jee" sounding like "z" -> clean /dʒiː/
+  // - "e", "f", "h", "m", "n", "are", "pea" avoid "E E", OOV, "'em", Spanish "en", and "Arkansas" ("ar")
+  const LETTER_SAY = { a: "A.", b: "bee", c: "see", d: "dee", e: "e", f: "f", g: "gee", h: "h", i: "eye", j: "jay", k: "kay", l: "ell",
+    m: "m", n: "n", o: "oh", p: "pea", q: "cue", r: "are", s: "ess", t: "tee", u: "you", v: "vee", w: "double you", x: "ex", y: "why", z: "zee" };
+  // v0.17.0: Spanish voices use Spanish letter names.
   const LETTER_SAY_ES = { a: "a", b: "be", c: "ce", d: "de", e: "e", f: "efe", g: "ge", h: "hache", i: "i", j: "jota", k: "ka", l: "ele",
     m: "eme", n: "ene", o: "o", p: "pe", q: "cu", r: "erre", s: "ese", t: "te", u: "u", v: "uve", w: "doble uve", x: "equis", y: "ye", z: "zeta", "ñ": "eñe" };
-  // English letter A: a lone "ay" is read as "eye" (like the letter I) by some voices (e.g. iPad). "ayy" keeps the long "A" sound.
-  const LETTER_SAY_EN_FIX = { a: "ayy" };
   function letterName(p, ch) {
     const c = ch.toLowerCase();
     if (p.lang === "es") return LETTER_SAY_ES[c] || c;
-    return LETTER_SAY_EN_FIX[c] || LETTER_SAY[c] || c;
+    return LETTER_SAY[c] || c;
   }
   function speakLetter(p, ch) {
     const cap = ch !== ch.toLowerCase();
@@ -1436,7 +1438,7 @@
       const bilingual = h("input", { type: "checkbox", style: "width:28px;height:28px" }); bilingual.checked = !!p.bilingual;
       bilingual.onchange = () => { p.bilingual = bilingual.checked; autoSave(p); };
       add(body, h("h3", null, T("setupLang")),
-        choiceGrid(p, "lang", [["en", T("langEn")], ["es", T("langEs")]], v => { p.lang = v; autoSave(p); renderSetup(p, 2); }),
+        choiceGrid(p, "lang", [["en", T("langEn")], ["es", T("langEs")]], v => { p.lang = v; p.voiceURI = ""; autoSave(p); renderSetup(p, 2); }),
         h("label", { class: "row", style: "font-size:18px;font-weight:700" }, bilingual, T("langBoth")));
     } else {
       const fav = h("input", { type: "text", placeholder: T("favoritesPh"), value: p.favoritesText || "", maxlength: "200" });
