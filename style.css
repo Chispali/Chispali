@@ -797,3 +797,20 @@ body.bg-dark .extbar .ext-note{color:#cfd9e0}
 .quietbox{border:3px solid #4c9be8;border-radius:14px;padding:12px 14px;margin:0 0 12px;background:#eef6fd}
 .quietbox.on{border-color:#2f7d4f;background:#e8f6ec}
 body.bg-dark .quietbox{background:#1d2b3a;color:#f2f2f2}
+
+/* v0.17.4: one-tap "Quiet while typing" button in the top bar, right before the speaker */
+.top .tbtn.qbtn{background:rgba(255,255,255,.14);color:#fff;flex-direction:row}
+.top .tbtn.qbtn.on{background:#ffd166;color:#2a2100;box-shadow:0 0 0 3px #fff inset}
+.top .tbtn.qbtn .emoji{font-size:1.15em}
+/* v0.17.4: small phones (375px and narrower) fit the new quiet button; buttons stay 44px tall */
+@media (max-width:380px) and (orientation:portrait){
+  .top{gap:2px;padding:6px 3px}
+  .top .tbtn{min-width:40px;padding:0 3px}
+  .top .tbtn.lock{width:40px}
+  .top .tbtn.kb{min-width:42px}
+  .top .who{min-width:40px}
+  .top .who .ph{width:38px;height:38px}
+}
+/* v0.17.4: below 1366px the quiet button shows its icon only (the label stays in aria-label/title), so the top bar never crowds */
+@media (max-width:1365px){ .top .tbtn.qbtn .t{display:none!important} }
+@media (min-width:1101px) and (max-width:1139px){ .top{gap:5px} .top .tbtn{padding:0 9px} }

@@ -5,7 +5,7 @@
   "use strict";
   const V = window.TB_VOCAB, BRAIN = window.TB_BRAIN;
   const KEY = "chispali:v1";
-  const APP_VERSION = "0.17.3";
+  const APP_VERSION = "0.17.4";
   const WORD_SIZES = ["small", "medium", "large", "xl"];
   const BG_THEMES = ["cream", "blue", "green", "dark"];   // v0.16 background choices (per student)
   const CH = window.TB_CHISPI_HELP;
@@ -306,6 +306,29 @@
     document.body.appendChild(b);
     setTimeout(() => b.remove(), 15000);
   }
+  // v0.17.4: one-tap "Quiet while typing" button in the top bar, right before the speaker button.
+  // Same setting as Adult > Typing > "Quiet while typing"; both stay in sync and are saved to the student.
+  function setQuietTyping(p, on) {
+    p.quietTyping = !!on; save();
+    const b = $("#quietBtn");
+    if (b) { const es = p.lang === "es"; paintQuietBtn(b, p, es); }
+    if ($("#adm") && $("#quietTyping")) renderAdmin("typing");
+  }
+  function paintQuietBtn(b, p, es) {
+    const on = !!p.quietTyping;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    const lab = on ? (es ? "Silencio al escribir: prendido. Solo dice al tocar Decir o Enter. Toca para oír cada letra otra vez." : "Quiet while typing: on. Speaks only on Speak or Enter. Tap to hear each letter again.")
+                   : (es ? "Silencio al escribir: apagado. Dice cada letra y palabra al escribir. Toca para silencio al escribir." : "Quiet while typing: off. Letters and words speak while typing. Tap for quiet while typing.");
+    b.setAttribute("aria-label", lab); b.title = lab;
+    b.innerHTML = ""; b.appendChild(h("span", { class: "emoji" }, on ? "🤫" : "🔤"));
+    b.appendChild(h("span", { class: "t" }, on ? (es ? "Silencio" : "Quiet") : (es ? "Letras" : "Letters")));
+  }
+  function quietTopBtn(p, es) {
+    const b = h("button", { class: "tbtn qbtn", id: "quietBtn", type: "button", onclick: () => setQuietTyping(P(), !P().quietTyping) });
+    paintQuietBtn(b, p, es);
+    return b;
+  }
   function setVoiceOn(p, on) { p.voiceOn = !!on; save(); if (!on && window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) {} } const b = $("#voiceBtn"); if (b) renderBoard(); }
 
   // ---------- soft sounds (no files, very quiet) ----------
@@ -526,6 +549,7 @@
       h("div", { class: "spacer" }),
       h("button", { class: "tbtn place", id: "placeBtn", onclick: openPlace, "aria-label": "Where are we? " + plc.en }, h("span", { class: "emoji" }, plc.e), h("span", { class: "t" }, (es ? plc.es : plc.en).split(" / ")[0])),
       h("button", { class: "tbtn kb" + (page === "type" ? " on" : ""), id: "kbBtn", onclick: toggleKeyboard, "aria-label": "Keyboard ABC", "aria-pressed": page === "type" ? "true" : "false" }, h("span", { class: "abc" }, "ABC"), h("span", { class: "emoji" }, "⌨️")),
+      quietTopBtn(p, es),
       h("button", { class: "tbtn vbtn" + (p.voiceOn === false ? " off" : ""), id: "voiceBtn", onclick: () => setVoiceOn(p, p.voiceOn === false), "aria-label": p.voiceOn === false ? "Voice off" : "Voice on", "aria-pressed": p.voiceOn === false ? "false" : "true" }, h("span", { class: "emoji" }, p.voiceOn === false ? "🔇" : "🔊"), h("span", { class: "t" }, p.voiceOn === false ? (es ? "Sin voz" : "Voice off") : (es ? "Con voz" : "Voice on"))),
       h("button", { class: "tbtn listen", id: "listenBtn", onclick: openListen, "aria-label": "Listen" }, h("span", { class: "emoji" }, "👂"), h("span", { class: "t" }, es ? "Escuchar" : "Listen")),
       p.scan ? h("button", { class: "tbtn", onclick: startScan, "aria-label": "Partner scanning" }, h("span", { class: "emoji" }, "👆")) : null,
@@ -1781,7 +1805,7 @@
     // v0.17.3: one clear switch for quiet typing. It sits above the older letter / word choices.
     const quiet = h("input", { type: "checkbox", id: "quietTyping", style: "width:32px;height:32px;flex:none" });
     quiet.checked = !!p.quietTyping;
-    quiet.onchange = () => { p.quietTyping = quiet.checked; save(); renderAdmin("typing"); };
+    quiet.onchange = () => { setQuietTyping(p, quiet.checked); renderAdmin("typing"); };
     const quietBox = h("div", { class: "quietbox" + (p.quietTyping ? " on" : ""), id: "quietBox" },
       h("label", { class: "row", style: "font-size:21px;font-weight:800;align-items:center;gap:10px" }, quiet, "🤫 " + T("quietTyping")),
       h("p", { class: "note", style: "margin:4px 0 0" }, T("quietTypingNote")),
